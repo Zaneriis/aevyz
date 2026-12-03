@@ -25,7 +25,7 @@ const VISIT_SYNC_MS = 15000;
 // Échanges : [mes doublons requis, ses doublons requis, ignorer les envies]. Une proposition ne part que sur demande de la page.
 const TRADE_MODES = { classic: [false, false, false], mine: [true, false, false], both: [true, true, false], dupes: [true, true, true] };
 const TRADE_COINS_MAX = 10_000_000;
-const TRADE_MAX = 20; // limite par côté de la fenêtre d'échange du site
+const TRADE_MAX = 50; // limite par côté de la fenêtre d'échange du site
 const TRADE_MESSAGE_MAX = 280; // limite du message sur le site
 const PLAYERS_CACHE_MS = 10 * 60000, TRADE_CACHE_MS = 60000, BADGE_CACHE_MS = 6 * 3600e3;
 const RISK_ORDER = { low: 0, medium: 1, high: 2 };
@@ -780,7 +780,7 @@ let boostBusy = false;
 // BOOST-START
 // Regroupe les cartes restantes par (licence, rareté), écarte les groupes que je ne peux pas envoyer en entier, puis les range
 // dans le moins d'échanges possible (premier ajustement décroissant). Les Mythiques Alternatives (rareté 6) sont exclues.
-function boostPlan({ catalog, owned, covered, busy, room, slots, max = 20, hisDone = new Set(), his = {} }) {
+function boostPlan({ catalog, owned, covered, busy, room, slots, max = TRADE_MAX, hisDone = new Set(), his = {} }) {
   const groups = new Map();
   for (const c of catalog) {
     if (c.rarity == null || c.rarity > 5 || !c.licence) continue;
