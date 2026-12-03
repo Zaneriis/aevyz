@@ -413,6 +413,8 @@ const start = async () => {
   delete game.tradeRefusal;
   assert.strictEqual((await post('/api/trades/propose', { ...proposal })).status, 200);
   assert.deepStrictEqual(game.tradeProposal, { p_to: 'lui', p_give: ['ac0'], p_get: ['bc0'], p_give_coins: 0, p_get_coins: 0, p_message: 'Salut !' }, 'sans pièces par défaut');
+  const fifty = Array.from({ length: 50 }, (_, i) => 'x' + i);
+  assert.strictEqual((await post('/api/trades/propose', { ...proposal, give: fifty, get: fifty })).status, 200, 'exactement 50 cartes par côté acceptées');
   // Pièces : un seul côté, entières, dans le solde (500 dans le mock).
   game.tradeProposal = null;
   for (const bad of [{ giveCoins: 5, getCoins: 5 }, { giveCoins: -1 }, { getCoins: 1.5 }, { giveCoins: '3' }, { giveCoins: 501 }, { give: [] }, { give: [], get: [] , giveCoins: 5 }])

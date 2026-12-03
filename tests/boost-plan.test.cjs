@@ -6,7 +6,7 @@ const path = require('node:path');
 
 const source = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
 const ctx = vm.createContext({});
-vm.runInContext('const TRADE_MAX = 50;\n' + source.slice(source.indexOf('// BOOST-START'), source.indexOf('// BOOST-END')) + '\nthis.boostPlan = boostPlan; this.boostBalance = boostBalance; this.boostOutGain = boostOutGain; this.boostCoveredGain = boostCoveredGain; this.boostDone = boostDone; this.boostLicenceGain = boostLicenceGain; this.boostSplitBacks = boostSplitBacks;', ctx);
+vm.runInContext(source.slice(source.indexOf('// BOOST-START'), source.indexOf('// BOOST-END')) + '\nthis.boostPlan = boostPlan; this.boostBalance = boostBalance; this.boostOutGain = boostOutGain; this.boostCoveredGain = boostCoveredGain; this.boostDone = boostDone; this.boostLicenceGain = boostLicenceGain; this.boostSplitBacks = boostSplitBacks;', ctx);
 const { boostPlan, boostBalance, boostOutGain, boostCoveredGain, boostDone, boostLicenceGain, boostSplitBacks } = ctx;
 
 const mk = (licence, rarity, n) => Array.from({ length: n }, (_, i) => ({ id: `${licence}${rarity}-${i}`, name: 'x', licence, rarity }));
@@ -22,9 +22,9 @@ test('les petits groupes partagent un même échange', () => {
   assert.equal(r.outs[0].groups.length, 3);
 });
 
-test('50 cartes maximum par échange, un grand groupe est découpé', () => {
-  const r = boostPlan(base(mk('A', 0, 55)));
-  assert.deepEqual(plain(r.outs.map(o => o.cards.length)), [50, 5]);
+test('20 cartes maximum par échange boost, un grand groupe est découpé', () => {
+  const r = boostPlan(base(mk('A', 0, 25)));
+  assert.deepEqual(plain(r.outs.map(o => o.cards.length)), [20, 5]);
   assert.ok(r.outs[1].groups[0].n < r.outs[1].groups[0].total);
 });
 
@@ -43,10 +43,10 @@ test('groupe incomplet, engagé ou déjà envoyé : écarté', () => {
 
 test('la limite de cartes chez lui et les emplacements plafonnent les envois', () => {
   const cat = [...mk('A', 0, 10), ...mk('B', 0, 10), ...mk('C', 0, 10)];
-  assert.equal(boostPlan({ ...base(cat), room: 20, max: 20 }).outs.flatMap(ids).length, 20);
-  assert.equal(boostPlan({ ...base(cat), room: 9, max: 20 }).outs.length, 0);
-  assert.equal(boostPlan({ ...base(cat), slots: 1, max: 20 }).outs.length, 1);
-  assert.equal(boostPlan({ ...base(cat), slots: 0, max: 20 }).outs.length, 0);
+  assert.equal(boostPlan({ ...base(cat), room: 20 }).outs.flatMap(ids).length, 20);
+  assert.equal(boostPlan({ ...base(cat), room: 9 }).outs.length, 0);
+  assert.equal(boostPlan({ ...base(cat), slots: 1 }).outs.length, 1);
+  assert.equal(boostPlan({ ...base(cat), slots: 0 }).outs.length, 0);
 });
 
 test('cartes restantes seulement quand un groupe est déjà en partie envoyé', () => {
@@ -125,7 +125,7 @@ test('bonus de licence : 5 pièces par carte, seulement une fois la licence enti
 test('les envois d\'une même licence sont regroupés, licences bouclables en premier', () => {
   const cat = [...mk('A', 0, 12), ...mk('B', 0, 12), ...mk('A', 1, 12), ...mk('B', 1, 12), ...mk('C', 0, 3)];
   const owned = own(cat); cat.filter(c => c.licence === 'C').forEach(c => owned.delete(c.id));
-  const r = boostPlan({ ...base(cat), owned, max: 20 });
+  const r = boostPlan({ ...base(cat), owned });
   const lics = r.outs.map(o => [...new Set(o.groups.map(g => g.licence))]);
   assert.deepEqual(plain(lics), [['A'], ['A'], ['B'], ['B']]);
   assert.equal(r.outs.length, 4);

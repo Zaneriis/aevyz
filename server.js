@@ -778,9 +778,10 @@ const BOOST_SLOTS = 20; // échanges en attente maximum sur le site
 const BOOST_CAP_DEFAULT = 150, BOOST_CAP_MAX = 100000, BOOST_COIN = 1; // le site exige une contrepartie : 1 pièce, rendue au retour
 let boostBusy = false;
 // BOOST-START
+const BOOST_MAX = 20; // cartes par échange boost : reste à 20 tant que le site n'a pas confirmé 50 pour ces envois
 // Regroupe les cartes restantes par (licence, rareté), écarte les groupes que je ne peux pas envoyer en entier, puis les range
 // dans le moins d'échanges possible (premier ajustement décroissant). Les Mythiques Alternatives (rareté 6) sont exclues.
-function boostPlan({ catalog, owned, covered, busy, room, slots, max = TRADE_MAX, hisDone = new Set(), his = {} }) {
+function boostPlan({ catalog, owned, covered, busy, room, slots, max = BOOST_MAX, hisDone = new Set(), his = {} }) {
   const groups = new Map();
   for (const c of catalog) {
     if (c.rarity == null || c.rarity > 5 || !c.licence) continue;
