@@ -402,7 +402,7 @@ const start = async () => {
 
   // Envoi : refus avant tout appel au jeu si la proposition est invalide.
   const proposal = { to: 'lui', give: ['ac0'], get: ['bc0'], message: '  Salut !  ' };
-  const tooMany = Array.from({ length: 21 }, (_, i) => 'x' + i);
+  const tooMany = Array.from({ length: 51 }, (_, i) => 'x' + i);
   for (const bad of [{ give: [] }, { get: [] }, { get: tooMany }, { to: '' }, { message: 'x'.repeat(281) }, { message: 3 }])
     assert.strictEqual((await post('/api/trades/propose', { ...proposal, ...bad })).status, 400, JSON.stringify(bad).slice(0, 40));
   assert.ok(!game.tradeWrites, 'proposition invalide jamais transmise');
