@@ -22,7 +22,7 @@ test('les petits groupes partagent un même échange', () => {
   assert.equal(r.outs[0].groups.length, 3);
 });
 
-test('20 cartes maximum par échange, un grand groupe est découpé', () => {
+test('20 cartes maximum par échange boost, un grand groupe est découpé', () => {
   const r = boostPlan(base(mk('A', 0, 25)));
   assert.deepEqual(plain(r.outs.map(o => o.cards.length)), [20, 5]);
   assert.ok(r.outs[1].groups[0].n < r.outs[1].groups[0].total);

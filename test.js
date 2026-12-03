@@ -402,7 +402,7 @@ const start = async () => {
 
   // Envoi : refus avant tout appel au jeu si la proposition est invalide.
   const proposal = { to: 'lui', give: ['ac0'], get: ['bc0'], message: '  Salut !  ' };
-  const tooMany = Array.from({ length: 21 }, (_, i) => 'x' + i);
+  const tooMany = Array.from({ length: 51 }, (_, i) => 'x' + i);
   for (const bad of [{ give: [] }, { get: [] }, { get: tooMany }, { to: '' }, { message: 'x'.repeat(281) }, { message: 3 }])
     assert.strictEqual((await post('/api/trades/propose', { ...proposal, ...bad })).status, 400, JSON.stringify(bad).slice(0, 40));
   assert.ok(!game.tradeWrites, 'proposition invalide jamais transmise');
@@ -413,6 +413,8 @@ const start = async () => {
   delete game.tradeRefusal;
   assert.strictEqual((await post('/api/trades/propose', { ...proposal })).status, 200);
   assert.deepStrictEqual(game.tradeProposal, { p_to: 'lui', p_give: ['ac0'], p_get: ['bc0'], p_give_coins: 0, p_get_coins: 0, p_message: 'Salut !' }, 'sans pièces par défaut');
+  const fifty = Array.from({ length: 50 }, (_, i) => 'x' + i);
+  assert.strictEqual((await post('/api/trades/propose', { ...proposal, give: fifty, get: fifty })).status, 200, 'exactement 50 cartes par côté acceptées');
   // Pièces : un seul côté, entières, dans le solde (500 dans le mock).
   game.tradeProposal = null;
   for (const bad of [{ giveCoins: 5, getCoins: 5 }, { giveCoins: -1 }, { getCoins: 1.5 }, { giveCoins: '3' }, { giveCoins: 501 }, { give: [] }, { give: [], get: [] , giveCoins: 5 }])

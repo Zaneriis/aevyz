@@ -18,7 +18,7 @@ function loadTradeOffers(cards) {
   });
   vm.runInContext(`
     ${source.slice(modesStart, modesEnd + 1)}
-    const TRADE_MAX = 20;
+    const TRADE_MAX = 50;
     const RISK_ORDER = { low: 0, medium: 1, high: 2 };
     const licenceEnvy = () => ({ licences: [] }); // aucune envie connue : l'ordre ne dépend que des exemplaires
     ${source.slice(fnStart, fnEnd)}
