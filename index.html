@@ -1862,15 +1862,15 @@ function lineChart(points, {color = '#FFC83D', invert = false, from = 0, compare
   const tip = el('div', {className: 'tip', hidden: true});
   hit.onpointermove = e => {
     const r = svg.getBoundingClientRect(), px = (e.clientX - r.left) / r.width * W, t = t0 + (px - L) / (W - L - Rr) * (t1 - t0);
-    const p = data.filter(q => q[0] <= t).at(-1) || data[0];
+    const p = data.filter(q => q[0] <= t).at(-1);
     for (const [k, v] of [['x1', px], ['x2', px]]) cross.setAttribute(k, v);
-    dot.setAttribute('cx', px); dot.setAttribute('cy', y(p[1]));
-    cross.setAttribute('visibility', 'visible'); dot.setAttribute('visibility', 'visible');
+    if (p) { dot.setAttribute('cx', px); dot.setAttribute('cy', y(p[1])); }
+    cross.setAttribute('visibility', 'visible'); dot.setAttribute('visibility', p ? 'visible' : 'hidden');
     tip.hidden = false;
-    tip.style.left = px / W * 100 + '%'; tip.style.top = y(p[1]) / H * 100 + '%';
+    tip.style.left = px / W * 100 + '%'; tip.style.top = y((p || cmp.filter(c => c[0] <= t).at(-1) || data[0])[1]) / H * 100 + '%';
     const fmt = v => (invert ? '#' : '') + v.toLocaleString('fr-FR');
     const q = cmp.filter(c => c[0] <= t).at(-1);
-    tip.textContent = `${time(t)} : ${compare ? name + ' ' : ''}${fmt(p[1])}${compare ? ` · ${compare.name} ${q ? fmt(q[1]) : '–'}` : ''}`;
+    tip.textContent = `${time(t)} : ${compare ? name + ' ' : ''}${p ? fmt(p[1]) : '–'}${compare ? ` · ${compare.name} ${q ? fmt(q[1]) : '–'}` : ''}`;
     if (q) { dot2.setAttribute('cx', px); dot2.setAttribute('cy', y(q[1])); }
     dot2.setAttribute('visibility', q ? 'visible' : 'hidden');
   };
@@ -1933,6 +1933,7 @@ function rarityProgress(d) {
 async function loadStatsPlayer() {
   const p = (statsRows || []).find(x => x.id === statsSel);
   if (!p) return $('stBody').replaceChildren(el('p', {className: 'xnote', textContent: 'Aucune donnée pour l\'instant : le premier relevé arrive quelques secondes après le démarrage.'}));
+  statsCompare.cache.clear(); // relevés de l'autre joueur relus à chaque sélection, comme ceux du joueur affiché
   chartPick.rar ??= 'r4'; // Légendaire par défaut
   const seq = ++statsSeq, d = await getJson('api/stats/player?id=' + encodeURIComponent(p.id));
   if (seq !== statsSeq) return;
@@ -1980,6 +1981,7 @@ function compareControl(p) {
   const note = el('small', {className: 'xnote', style: 'margin:0'});
   const chk = el('input', {type: 'checkbox', checked: statsCompare.on, onchange: () => { statsCompare.on = chk.checked; sel.disabled = !chk.checked; load(); }});
   sel.onchange = () => { statsCompare.id = sel.value; load(); };
+  if (statsCompare.on && !statsCompare.cache.has(statsCompare.id)) load(); // relevés manquants (joueur remplacé, cache vidé)
   async function load() {
     if (!statsCompare.on) return renderStatsPlayer();
     const id = statsCompare.id;
