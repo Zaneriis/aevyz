@@ -1814,14 +1814,28 @@ document.addEventListener('click', e => { if (!$('notif').contains(e.target)) $(
 // ---- Statistiques : graphiques en SVG, une courbe à la fois ----
 const activeText = at => at ? 'actif il y a ' + ago(Date.now() - at) : 'activité inconnue';
 // Courbe en escalier : une valeur ne change qu'au relevé suivant. invert : 1 en haut (classement).
-function lineChart(points, {color = '#FFC83D', invert = false, from = 0} = {}) {
-  const box = el('div', {className: 'chart'});
+// COMPARE-START
+// Joueur comparé par défaut : Léo (insensible à la casse et aux accents), jamais le joueur affiché.
+const DEFAULT_COMPARE = 'leo';
+function defaultCompare(rows, selId) {
+  const norm = s => (s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toLowerCase();
+  return (rows.find(p => p.id !== selId && norm(p.name) === DEFAULT_COMPARE) || {}).id ?? null;
+}
+// Points valides, restreints à la période (la valeur en vigueur au début de la période est gardée).
+function clipPoints(points, from) {
   let pts = points.filter(p => p[1] != null);
   if (from) { const before = pts.filter(p => p[0] < from).at(-1); pts = (before ? [[from, before[1]]] : []).concat(pts.filter(p => p[0] >= from)); }
+  return pts;
+}
+// COMPARE-END
+function lineChart(points, {color = '#FFC83D', invert = false, from = 0, compare = null, name = ''} = {}) {
+  const box = el('div', {className: 'chart'});
+  const pts = clipPoints(points, from);
   if (pts.length < 2 && !(pts.length === 1 && Date.now() - pts[0][0] > 6e5)) { box.append(el('p', {className: 'xnote', textContent: pts.length ? 'Pas encore assez de relevés : la courbe se dessine au fil des passages (toutes les 5 min).' : 'Pas de donnée pour ce joueur.'})); return box; }
-  const data = pts.concat([[Date.now(), pts.at(-1)[1]]]);
+  const now = Date.now(), ext = ps => ps.length ? ps.concat([[now, ps.at(-1)[1]]]) : ps;
+  const data = ext(pts), cmp = compare ? ext(clipPoints(compare.points, from)) : [];
   const W = 640, H = 220, L = 44, Rr = 12, T = 12, B = 26;
-  const t0 = data[0][0], t1 = data.at(-1)[0], vals = data.map(p => p[1]);
+  const all = data.concat(cmp), t0 = Math.min(...all.map(p => p[0])), t1 = now, vals = all.map(p => p[1]);
   let lo = Math.min(...vals), hi = Math.max(...vals);
   if (lo === hi) { lo -= 1; hi += 1; }
   const x = t => L + (t - t0) / (t1 - t0 || 1) * (W - L - Rr);
@@ -1838,35 +1852,43 @@ function lineChart(points, {color = '#FFC83D', invert = false, from = 0} = {}) {
   }
   let d = `M${x(data[0][0])} ${y(data[0][1])}`;
   for (let i = 1; i < data.length; i++) d += `H${x(data[i][0])}V${y(data[i][1])}`;
+  const stairs = ps => ps.reduce((acc, p, i) => acc + (i ? `H${x(p[0])}V${y(p[1])}` : `M${x(p[0])} ${y(p[1])}`), '');
+  if (cmp.length) svg.append(svgEl('path', {class: 'line', d: stairs(cmp), stroke: compare.color, 'stroke-dasharray': '6 4'}));
   svg.append(svgEl('path', {class: 'line', d, stroke: color}));
+  const dot2 = svgEl('circle', {r: 4.5, fill: compare ? compare.color : 'none', stroke: '#0B0C14', 'stroke-width': 2, visibility: 'hidden'});
   const cross = svgEl('line', {class: 'cross', y1: T, y2: H - B, visibility: 'hidden'}), dot = svgEl('circle', {r: 4.5, fill: color, stroke: '#0B0C14', 'stroke-width': 2, visibility: 'hidden'});
   const hit = svgEl('rect', {x: L, y: 0, width: W - L - Rr, height: H, fill: 'transparent'});
-  svg.append(cross, dot, hit);
+  svg.append(cross, dot, dot2, hit);
   const tip = el('div', {className: 'tip', hidden: true});
   hit.onpointermove = e => {
     const r = svg.getBoundingClientRect(), px = (e.clientX - r.left) / r.width * W, t = t0 + (px - L) / (W - L - Rr) * (t1 - t0);
-    const p = data.filter(q => q[0] <= t).at(-1) || data[0];
+    const p = data.filter(q => q[0] <= t).at(-1);
     for (const [k, v] of [['x1', px], ['x2', px]]) cross.setAttribute(k, v);
-    dot.setAttribute('cx', px); dot.setAttribute('cy', y(p[1]));
-    cross.setAttribute('visibility', 'visible'); dot.setAttribute('visibility', 'visible');
+    if (p) { dot.setAttribute('cx', px); dot.setAttribute('cy', y(p[1])); }
+    cross.setAttribute('visibility', 'visible'); dot.setAttribute('visibility', p ? 'visible' : 'hidden');
     tip.hidden = false;
-    tip.style.left = px / W * 100 + '%'; tip.style.top = y(p[1]) / H * 100 + '%';
-    tip.textContent = `${time(t)} : ${invert ? '#' : ''}${p[1].toLocaleString('fr-FR')}`;
+    tip.style.left = px / W * 100 + '%'; tip.style.top = y((p || cmp.filter(c => c[0] <= t).at(-1) || data[0])[1]) / H * 100 + '%';
+    const fmt = v => (invert ? '#' : '') + v.toLocaleString('fr-FR');
+    const q = cmp.filter(c => c[0] <= t).at(-1);
+    tip.textContent = `${time(t)} : ${compare ? name + ' ' : ''}${p ? fmt(p[1]) : '–'}${compare ? ` · ${compare.name} ${q ? fmt(q[1]) : '–'}` : ''}`;
+    if (q) { dot2.setAttribute('cx', px); dot2.setAttribute('cy', y(q[1])); }
+    dot2.setAttribute('visibility', q ? 'visible' : 'hidden');
   };
-  hit.onpointerleave = () => { tip.hidden = true; cross.setAttribute('visibility', 'hidden'); dot.setAttribute('visibility', 'hidden'); };
+  hit.onpointerleave = () => { dot2.setAttribute('visibility', 'hidden'); tip.hidden = true; cross.setAttribute('visibility', 'hidden'); dot.setAttribute('visibility', 'hidden'); };
   box.append(svg, tip);
   return box;
 }
 // Carte de graphique à onglets : une série affichée, choisie dans la pastille.
 let chartPick = {};
-function chartCard(id, title, series, extra) {
+function chartCard(id, title, series, extra, opts = {}) {
   const slot = el('div');
-  const show = key => { chartPick[id] = key; const s = series.find(x => x.key === key) || series[0]; slot.replaceChildren(lineChart(s.points, {...s, from: statsRange && Date.now() - statsRange})); };
+  const show = key => { chartPick[id] = key; const s = series.find(x => x.key === key) || series[0]; slot.replaceChildren(lineChart(s.points, {...s, ...(opts.compareFor ? opts.compareFor(s) : {}), name: opts.name, from: statsRange && Date.now() - statsRange})); };
   const tabs = el('div', {className: 'modes', role: 'radiogroup', ariaLabel: title}, ...series.map(s => el('label', {},
     el('input', {type: 'radio', name: 'chart-' + id, value: s.key, checked: s.key === (chartPick[id] || series[0].key), onchange: () => show(s.key)}), s.label)));
   show(chartPick[id] || series[0].key);
   return el('article', {className: 'glass chartbox'}, el('div', {className: 'xhead'}, el('h3', {textContent: title}), ...(extra ? [extra] : []), tabs), slot);
 }
+const statsCompare = {on: false, id: null, chosen: false, cache: new Map()}; // joueur superposé sur « Collection » ; cache : relevés par joueur
 let statsRows = null, statsSel = null, statsSeq = 0, statsRange = 0, statsData = null;
 const RANGES = [[DAY, '24 h'], [3 * DAY, '3 j'], [7 * DAY, '7 j'], [30 * DAY, '1 mois'], [0, 'Max']];
 const rangePick = () => el('div', {className: 'modes', role: 'radiogroup', ariaLabel: 'Période des graphiques'}, ...RANGES.map(([ms, label]) => el('label', {},
@@ -1911,6 +1933,7 @@ function rarityProgress(d) {
 async function loadStatsPlayer() {
   const p = (statsRows || []).find(x => x.id === statsSel);
   if (!p) return $('stBody').replaceChildren(el('p', {className: 'xnote', textContent: 'Aucune donnée pour l\'instant : le premier relevé arrive quelques secondes après le démarrage.'}));
+  statsCompare.cache.clear(); // relevés de l'autre joueur relus à chaque sélection, comme ceux du joueur affiché
   chartPick.rar ??= 'r4'; // Légendaire par défaut
   const seq = ++statsSeq, d = await getJson('api/stats/player?id=' + encodeURIComponent(p.id));
   if (seq !== statsSeq) return;
@@ -1949,9 +1972,33 @@ function wishesBlock(w, p) {
       el('div', {className: 'lvcards'}, ...l.cards.map(wishChip))))
       : [el('p', {className: 'xnote', textContent: 'Aucune envie.'})]));
 }
+// Case « Comparer avec » + choix du joueur ; les relevés de l'autre joueur sont lus une fois puis gardés.
+function compareControl(p) {
+  const others = (statsRows || []).filter(x => x.id !== p.id);
+  if (!others.length) return null;
+  if (!statsCompare.chosen || !others.some(x => x.id === statsCompare.id)) statsCompare.id = defaultCompare(statsRows, p.id) ?? others[0].id;
+  const sel = el('select', {className: 'mksel', ariaLabel: 'Joueur à comparer', disabled: !statsCompare.on}, ...others.map(x => el('option', {value: x.id, textContent: x.name || 'Joueur', selected: x.id === statsCompare.id})));
+  const note = el('small', {className: 'xnote', style: 'margin:0'});
+  const chk = el('input', {type: 'checkbox', checked: statsCompare.on, onchange: () => { statsCompare.on = chk.checked; sel.disabled = !chk.checked; load(); }});
+  sel.onchange = () => { statsCompare.id = sel.value; statsCompare.chosen = true; load(); };
+  if (statsCompare.on && !statsCompare.cache.has(statsCompare.id)) load(); // relevés manquants (joueur remplacé, cache vidé)
+  async function load() {
+    if (!statsCompare.on) return renderStatsPlayer();
+    const id = statsCompare.id;
+    if (!statsCompare.cache.has(id)) {
+      note.textContent = 'Chargement…';
+      try { statsCompare.cache.set(id, (await getJson('api/stats/player?id=' + encodeURIComponent(id))).snaps); }
+      catch (e) { statsCompare.on = false; chk.checked = false; sel.disabled = true; note.textContent = e.message; return; }
+    }
+    if (statsCompare.on && statsCompare.id === id) renderStatsPlayer();
+  }
+  return el('span', {className: 'reread'}, el('label', {}, chk, ' Comparer avec '), sel, note);
+}
 function renderStatsPlayer() {
   if (!statsData) return;
   const {p, d} = statsData;
+  const cSnaps = statsCompare.on && statsCompare.id !== p.id ? statsCompare.cache.get(statsCompare.id) : null;
+  const cRow = (statsRows || []).find(x => x.id === statsCompare.id);
   const col = k => d.snaps.map(s => [s.at, s[k]]);
   const n = v => v == null ? '–' : v.toLocaleString('fr-FR');
   $('stBody').replaceChildren(
@@ -1964,7 +2011,8 @@ function renderStatsPlayer() {
     el('div', {className: 'xhead'}, el('h3', {textContent: 'Période des graphiques'}), rangePick()),
     chartCard('col', 'Collection', [
       {key: 'total', label: 'Cartes totales', points: col('total')}, {key: 'uniq', label: 'Uniques', points: col('uniq')},
-      {key: 'opened', label: 'Boosters', points: col('opened')}, {key: 'mythics', label: 'Mythiques', points: col('mythics')}]),
+      {key: 'opened', label: 'Boosters', points: col('opened')}, {key: 'mythics', label: 'Mythiques', points: col('mythics')}], compareControl(p),
+      {name: p.name || 'Joueur', compareFor: s => cSnaps ? {compare: {points: cSnaps.map(x => [x.at, x[s.key]]), color: '#5BC0FF', name: cRow?.name || 'Joueur'}} : {}}),
     d.rarity.length ? chartCard('rar', 'Cartes uniques par rareté', RARITIES.map((name, i) => ({key: 'r' + i, label: name, color: RCOL[i], points: d.rarity.map(r => [r.at, r.counts[i]])})), rereadBtn(p))
       : el('p', {className: 'xnote glass panel', textContent: p.me ? 'Raretés : premier relevé en cours. ' : 'Raretés : collection pas encore lue (lecture à tour de rôle, quelques joueurs toutes les 5 min) ou privée. '}, rereadBtn(p)),
     chartCard('rank', 'Place au classement', [
