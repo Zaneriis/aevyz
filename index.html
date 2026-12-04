@@ -1888,7 +1888,7 @@ function chartCard(id, title, series, extra, opts = {}) {
   show(chartPick[id] || series[0].key);
   return el('article', {className: 'glass chartbox'}, el('div', {className: 'xhead'}, el('h3', {textContent: title}), ...(extra ? [extra] : []), tabs), slot);
 }
-const statsCompare = {on: false, id: null, cache: new Map()}; // joueur superposé sur « Collection » ; cache : relevés par joueur
+const statsCompare = {on: false, id: null, chosen: false, cache: new Map()}; // joueur superposé sur « Collection » ; cache : relevés par joueur
 let statsRows = null, statsSel = null, statsSeq = 0, statsRange = 0, statsData = null;
 const RANGES = [[DAY, '24 h'], [3 * DAY, '3 j'], [7 * DAY, '7 j'], [30 * DAY, '1 mois'], [0, 'Max']];
 const rangePick = () => el('div', {className: 'modes', role: 'radiogroup', ariaLabel: 'Période des graphiques'}, ...RANGES.map(([ms, label]) => el('label', {},
@@ -1976,11 +1976,11 @@ function wishesBlock(w, p) {
 function compareControl(p) {
   const others = (statsRows || []).filter(x => x.id !== p.id);
   if (!others.length) return null;
-  if (!others.some(x => x.id === statsCompare.id)) statsCompare.id = defaultCompare(statsRows, p.id) ?? others[0].id;
+  if (!statsCompare.chosen || !others.some(x => x.id === statsCompare.id)) statsCompare.id = defaultCompare(statsRows, p.id) ?? others[0].id;
   const sel = el('select', {className: 'mksel', ariaLabel: 'Joueur à comparer', disabled: !statsCompare.on}, ...others.map(x => el('option', {value: x.id, textContent: x.name || 'Joueur', selected: x.id === statsCompare.id})));
   const note = el('small', {className: 'xnote', style: 'margin:0'});
   const chk = el('input', {type: 'checkbox', checked: statsCompare.on, onchange: () => { statsCompare.on = chk.checked; sel.disabled = !chk.checked; load(); }});
-  sel.onchange = () => { statsCompare.id = sel.value; load(); };
+  sel.onchange = () => { statsCompare.id = sel.value; statsCompare.chosen = true; load(); };
   if (statsCompare.on && !statsCompare.cache.has(statsCompare.id)) load(); // relevés manquants (joueur remplacé, cache vidé)
   async function load() {
     if (!statsCompare.on) return renderStatsPlayer();
