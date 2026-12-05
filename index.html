@@ -1827,8 +1827,19 @@ function clipPoints(points, from) {
   if (from) { const before = pts.filter(p => p[0] < from).at(-1); pts = (before ? [[from, before[1]]] : []).concat(pts.filter(p => p[0] >= from)); }
   return pts;
 }
+// Écart entre deux séries en escalier [[t, v]] : à chaque instant, dernière valeur connue de chacune ; commence quand les deux existent.
+function deltaPoints(a, b) {
+  a = a.filter(p => p[1] != null); b = b.filter(p => p[1] != null);
+  const out = [];
+  for (const t of [...new Set(a.concat(b).map(p => p[0]))].sort((x, y) => x - y)) {
+    const p = a.filter(q => q[0] <= t).at(-1), q = b.filter(c => c[0] <= t).at(-1);
+    if (p && q) out.push([t, p[1] - q[1]]);
+  }
+  return out;
+}
+const signed = v => (v > 0 ? '+' : v < 0 ? '−' : '') + Math.abs(v).toLocaleString('fr-FR');
 // COMPARE-END
-function lineChart(points, {color = '#FFC83D', invert = false, from = 0, compare = null, name = ''} = {}) {
+function lineChart(points, {color = '#FFC83D', invert = false, from = 0, compare = null, name = '', sign = false} = {}) {
   const box = el('div', {className: 'chart'});
   const pts = clipPoints(points, from);
   if (pts.length < 2 && !(pts.length === 1 && Date.now() - pts[0][0] > 6e5)) { box.append(el('p', {className: 'xnote', textContent: pts.length ? 'Pas encore assez de relevés : la courbe se dessine au fil des passages (toutes les 5 min).' : 'Pas de donnée pour ce joueur.'})); return box; }
@@ -1843,7 +1854,7 @@ function lineChart(points, {color = '#FFC83D', invert = false, from = 0, compare
   const svg = svgEl('svg', {viewBox: `0 0 ${W} ${H}`, role: 'img'});
   for (const v of [lo, (lo + hi) / 2, hi]) {
     svg.append(svgEl('line', {class: 'grid-l', x1: L, x2: W - Rr, y1: y(v), y2: y(v)}));
-    const t = svgEl('text', {x: L - 6, y: y(v) + 4, 'text-anchor': 'end'}); t.textContent = Math.round(v).toLocaleString('fr-FR'); svg.append(t);
+    const t = svgEl('text', {x: L - 6, y: y(v) + 4, 'text-anchor': 'end'}); t.textContent = sign ? signed(Math.round(v)) : Math.round(v).toLocaleString('fr-FR'); svg.append(t);
   }
   for (const f of [0, .5, 1]) {
     const tt = t0 + f * (t1 - t0), t = svgEl('text', {x: x(tt), y: H - 6, 'text-anchor': f ? f === 1 ? 'end' : 'middle' : 'start'});
@@ -1868,7 +1879,7 @@ function lineChart(points, {color = '#FFC83D', invert = false, from = 0, compare
     cross.setAttribute('visibility', 'visible'); dot.setAttribute('visibility', p ? 'visible' : 'hidden');
     tip.hidden = false;
     tip.style.left = px / W * 100 + '%'; tip.style.top = y((p || cmp.filter(c => c[0] <= t).at(-1) || data[0])[1]) / H * 100 + '%';
-    const fmt = v => (invert ? '#' : '') + v.toLocaleString('fr-FR');
+    const fmt = v => sign ? signed(v) : (invert ? '#' : '') + v.toLocaleString('fr-FR');
     const q = cmp.filter(c => c[0] <= t).at(-1);
     tip.textContent = `${time(t)} : ${compare ? name + ' ' : ''}${p ? fmt(p[1]) : '–'}${compare ? ` · ${compare.name} ${q ? fmt(q[1]) : '–'}` : ''}`;
     if (q) { dot2.setAttribute('cx', px); dot2.setAttribute('cy', y(q[1])); }
@@ -1882,13 +1893,16 @@ function lineChart(points, {color = '#FFC83D', invert = false, from = 0, compare
 let chartPick = {};
 function chartCard(id, title, series, extra, opts = {}) {
   const slot = el('div');
-  const show = key => { chartPick[id] = key; const s = series.find(x => x.key === key) || series[0]; slot.replaceChildren(lineChart(s.points, {...s, ...(opts.compareFor ? opts.compareFor(s) : {}), name: opts.name, from: statsRange && Date.now() - statsRange})); };
+  const show = key => { chartPick[id] = key; const s = series.find(x => x.key === key) || series[0], c = opts.compareFor ? opts.compareFor(s) : {};
+    const o = {...s, ...c, name: opts.name, from: statsRange && Date.now() - statsRange};
+    if (c.compare && statsCompare.delta) { o.points = deltaPoints(s.points, c.compare.points); o.compare = null; o.sign = true; o.color = '#FFC83D'; o.name = `Écart ${opts.name} − ${c.compare.name} :`; }
+    slot.replaceChildren(lineChart(o.points, o)); };
   const tabs = el('div', {className: 'modes', role: 'radiogroup', ariaLabel: title}, ...series.map(s => el('label', {},
     el('input', {type: 'radio', name: 'chart-' + id, value: s.key, checked: s.key === (chartPick[id] || series[0].key), onchange: () => show(s.key)}), s.label)));
   show(chartPick[id] || series[0].key);
   return el('article', {className: 'glass chartbox'}, el('div', {className: 'xhead'}, el('h3', {textContent: title}), ...(extra ? [extra] : []), tabs), slot);
 }
-const statsCompare = {on: false, id: null, chosen: false, cache: new Map()}; // joueur superposé sur « Collection » ; cache : relevés par joueur
+const statsCompare = {on: false, delta: false, id: null, chosen: false, cache: new Map()}; // joueur superposé sur « Collection » ; cache : relevés par joueur
 let statsRows = null, statsSel = null, statsSeq = 0, statsRange = 0, statsData = null;
 const RANGES = [[DAY, '24 h'], [3 * DAY, '3 j'], [7 * DAY, '7 j'], [30 * DAY, '1 mois'], [0, 'Max']];
 const rangePick = () => el('div', {className: 'modes', role: 'radiogroup', ariaLabel: 'Période des graphiques'}, ...RANGES.map(([ms, label]) => el('label', {},
@@ -1987,17 +2001,19 @@ function compareControl(p) {
     const id = statsCompare.id;
     if (!statsCompare.cache.has(id)) {
       note.textContent = 'Chargement…';
-      try { statsCompare.cache.set(id, (await getJson('api/stats/player?id=' + encodeURIComponent(id))).snaps); }
+      try { { const j = await getJson('api/stats/player?id=' + encodeURIComponent(id)); statsCompare.cache.set(id, {snaps: j.snaps, rarity: j.rarity}); }; }
       catch (e) { statsCompare.on = false; chk.checked = false; sel.disabled = true; note.textContent = e.message; return; }
     }
     if (statsCompare.on && statsCompare.id === id) renderStatsPlayer();
   }
-  return el('span', {className: 'reread'}, el('label', {}, chk, ' Comparer avec '), sel, note);
+  const dchk = el('input', {type: 'checkbox', checked: statsCompare.delta, disabled: !statsCompare.on, onchange: () => { statsCompare.delta = dchk.checked; renderStatsPlayer(); }});
+  chk.addEventListener('change', () => { dchk.disabled = !chk.checked; });
+  return el('span', {className: 'reread'}, el('label', {}, chk, ' Comparer avec '), sel, el('label', {}, dchk, ' Afficher l’écart'), note);
 }
 function renderStatsPlayer() {
   if (!statsData) return;
   const {p, d} = statsData;
-  const cSnaps = statsCompare.on && statsCompare.id !== p.id ? statsCompare.cache.get(statsCompare.id) : null;
+  const cData = statsCompare.on && statsCompare.id !== p.id ? statsCompare.cache.get(statsCompare.id) : null, cSnaps = cData?.snaps;
   const cRow = (statsRows || []).find(x => x.id === statsCompare.id);
   const col = k => d.snaps.map(s => [s.at, s[k]]);
   const n = v => v == null ? '–' : v.toLocaleString('fr-FR');
@@ -2013,7 +2029,8 @@ function renderStatsPlayer() {
       {key: 'total', label: 'Cartes totales', points: col('total')}, {key: 'uniq', label: 'Uniques', points: col('uniq')},
       {key: 'opened', label: 'Boosters', points: col('opened')}, {key: 'mythics', label: 'Mythiques', points: col('mythics')}], compareControl(p),
       {name: p.name || 'Joueur', compareFor: s => cSnaps ? {compare: {points: cSnaps.map(x => [x.at, x[s.key]]), color: '#5BC0FF', name: cRow?.name || 'Joueur'}} : {}}),
-    d.rarity.length ? chartCard('rar', 'Cartes uniques par rareté', RARITIES.map((name, i) => ({key: 'r' + i, label: name, color: RCOL[i], points: d.rarity.map(r => [r.at, r.counts[i]])})), rereadBtn(p))
+    d.rarity.length ? chartCard('rar', 'Cartes uniques par rareté', RARITIES.map((name, i) => ({key: 'r' + i, label: name, color: RCOL[i], points: d.rarity.map(r => [r.at, r.counts[i]])})), rereadBtn(p),
+      {name: p.name || 'Joueur', compareFor: s => cData ? {compare: {points: (cData.rarity || []).map(r => [r.at, r.counts[+s.key.slice(1)]]), color: '#5BC0FF', name: cRow?.name || 'Joueur'}} : {}})
       : el('p', {className: 'xnote glass panel', textContent: p.me ? 'Raretés : premier relevé en cours. ' : 'Raretés : collection pas encore lue (lecture à tour de rôle, quelques joueurs toutes les 5 min) ou privée. '}, rereadBtn(p)),
     chartCard('rank', 'Place au classement', [
       {key: 'pos_uniq', label: 'Uniques', invert: true, points: col('pos_uniq')}, {key: 'pos_total', label: 'Total', invert: true, points: col('pos_total')},
