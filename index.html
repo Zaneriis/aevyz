@@ -796,7 +796,7 @@ function ago(ms) {
 const post = async (url, body) => {
   const r = await fetch(url, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
   const d = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(d.error || 'Erreur ' + r.status);
+  if (!r.ok) throw Object.assign(new Error(d.error || 'Erreur ' + r.status), {private: !!d.private});
   return d;
 };
 
@@ -1044,16 +1044,22 @@ $('rarCheck').onclick = async () => {
 $('rereadAll').onclick = async () => {
   const b = $('rereadAll'), out = $('rereadAllOut');
   b.disabled = true;
-  let ok = 0, priv = 0, n = 0;
+  let ok = 0, priv = 0, n = 0, streak = 0, stopped = false;
   const failed = [];
   try {
     const players = await getJson('api/stats/players');
     for (const p of players) {
+      if (n) await new Promise(r => setTimeout(r, 500 + Math.random() * 1000)); // pause irrégulière, comme la passe automatique
       out.textContent = `Lecture ${++n}/${players.length}…`;
-      try { await post('api/stats/refresh', {id: p.id}); ok++; }
-      catch (e) { if (/privée/.test(e.message)) priv++; else failed.push(p.name || p.id); }
+      try { await post('api/stats/refresh', {id: p.id}); ok++; streak = 0; }
+      catch (e) {
+        if (e.private) { priv++; streak = 0; continue; }
+        failed.push(p.name || p.id);
+        if (++streak >= 5) { stopped = true; break; } // session expirée ou serveur tombé : inutile d'insister
+      }
     }
-    out.textContent = `${ok} relue${ok > 1 ? 's' : ''}, ${priv} privée${priv > 1 ? 's' : ''}, ${failed.length} en erreur${failed.length ? ' : ' + failed.join(', ') : ''}.`;
+    const names = failed.length > 10 ? failed.slice(0, 10).join(', ') + ` … et ${failed.length - 10} autres` : failed.join(', ');
+    out.textContent = `${ok} relue${ok > 1 ? 's' : ''}, ${priv} privée${priv > 1 ? 's' : ''}, ${failed.length} en erreur${failed.length ? ' : ' + names : ''}.` + (stopped ? ` Arrêt après 5 erreurs de suite (${n}/${players.length} lus).` : '');
     if (statsRows) loadStats(); // les vues déjà chargées reprennent les nouvelles lectures
     if (msData) loadMissing();
   } catch (e) { out.textContent = e.message; }
