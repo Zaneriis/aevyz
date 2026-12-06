@@ -480,7 +480,7 @@ async function readCollection(id, catalog = catalogMap()) {
 }
 async function refreshPlayer({ id }) {
   if (typeof id !== 'string' || !db.prepare('SELECT 1 FROM players WHERE id = ?').get(id)) return [400, { error: 'Joueur inconnu' }];
-  if (await readCollection(id)) return [400, { error: 'Collection privée : impossible de la relire.' }];
+  if (await readCollection(id)) return [400, { error: 'Collection privée : impossible de la relire.', private: true }];
   envyCache = null;
   return [200, { ok: true }];
 }
