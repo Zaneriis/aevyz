@@ -767,6 +767,9 @@ details.log{margin-top:30px;color:var(--muted);font-size:.9rem}details.log summa
     <p class="xnote">Relit le catalogue d'Aevyz et repère les cartes dont la rareté a changé (les tris et les stats sont corrigés aussitôt).</p>
     <button type="button" class="ghost" id="rarCheck">Vérifier les raretés des cartes</button>
     <ul id="rarOut"></ul>
+    <p class="xnote">Relit la collection de tous les joueurs (comme « Relire » dans les stats), l'un après l'autre. Garde la page ouverte pendant l'opération.</p>
+    <button type="button" class="ghost" id="rereadAll">Relire les cartes de tous les joueurs</button>
+    <p class="xnote" id="rereadAllOut" aria-live="polite"></p>
   </details>
 
   <details class="log"><summary>Activité</summary><ul id="logs"></ul></details>
@@ -1036,6 +1039,24 @@ $('rarCheck').onclick = async () => {
       : [el('li', {textContent: `Aucun changement (${total} cartes vérifiées).`})]));
     if (changes.length) setTimeout(() => location.reload(), 3000); // les vues déjà chargées repartent d'un catalogue à jour
   } catch (e) { out.replaceChildren(el('li', {textContent: e.message})); }
+  b.disabled = false;
+};
+$('rereadAll').onclick = async () => {
+  const b = $('rereadAll'), out = $('rereadAllOut');
+  b.disabled = true;
+  let ok = 0, priv = 0, n = 0;
+  const failed = [];
+  try {
+    const players = await getJson('api/stats/players');
+    for (const p of players) {
+      out.textContent = `Lecture ${++n}/${players.length}…`;
+      try { await post('api/stats/refresh', {id: p.id}); ok++; }
+      catch (e) { if (/privée/.test(e.message)) priv++; else failed.push(p.name || p.id); }
+    }
+    out.textContent = `${ok} relue${ok > 1 ? 's' : ''}, ${priv} privée${priv > 1 ? 's' : ''}, ${failed.length} en erreur${failed.length ? ' : ' + failed.join(', ') : ''}.`;
+    if (statsRows) loadStats(); // les vues déjà chargées reprennent les nouvelles lectures
+    if (msData) loadMissing();
+  } catch (e) { out.textContent = e.message; }
   b.disabled = false;
 };
 $('quietForm').onsubmit = e => e.preventDefault();
