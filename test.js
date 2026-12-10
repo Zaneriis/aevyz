@@ -748,13 +748,13 @@ const start = async () => {
     { id: 35, card: 'ac0', kind: 'fixe', price: 7, bid: null, bids: 0, status: 'active', ends_at: ends(100), trade: false },
   ];
   const mineList = await (await api('/api/market/mine')).json();
-  assert.strictEqual(mineList.max, 50);
+  assert.strictEqual(mineList.max, 70);
   assert.deepStrictEqual(mineList.listings.map(l => l.id), [31, 32, 33, 35], 'seulement les annonces actives');
   assert.deepStrictEqual([mineList.listings[0].value, mineList.listings[0].card.licence, mineList.listings[0].trade, mineList.listings[2].bids], [12, 'Beta', true, 2], 'cote et carte jointes');
   assert.strictEqual((await post('/api/market/cancel', { ids: [] })).status, 400, 'rien à retirer');
   assert.strictEqual((await post('/api/market/cancel', { ids: [31, 31] })).status, 400, 'doublon refusé');
   assert.strictEqual((await post('/api/market/cancel', { ids: [{}] })).status, 400, 'identifiant invalide');
-  assert.strictEqual((await post('/api/market/cancel', { ids: Array.from({ length: 51 }, (_, i) => i + 1) })).status, 400, 'plus de 50');
+  assert.strictEqual((await post('/api/market/cancel', { ids: Array.from({ length: 71 }, (_, i) => i + 1) })).status, 400, 'plus de 70');
   game.cancelCalls = [];
   const cancelled = await (await post('/api/market/cancel', { ids: [33, 31, 35] })).json();
   assert.deepStrictEqual(cancelled.done, [31, 35], 'les autres partent malgré le refus');
@@ -774,7 +774,7 @@ const start = async () => {
   assert.deepStrictEqual(game.cancelCalls, [32], 'seule la bonne annonce est retirée');
   assert.deepStrictEqual(game.sellCalls, [{ p_card: 'br0', p_kind: 'fixe', p_price: 60, p_hours: 72, p_trade: true, p_criee: false, p_salon: 's1' }], 'remise en vente de la même carte au nouveau prix');
   assert.deepStrictEqual((await (await api('/api/market/mine')).json()).listings.map(l => [l.card.id, l.price]).sort(), [['br0', 60], ['c2', 10]]);
-  game.sellRefusal = '50 annonces en cours au maximum';
+  game.sellRefusal = '70 annonces en cours au maximum';
   const lost = await (await post('/api/market/edit', { items: [{ id: 101, price: 8, hours: 24, trade: false }] })).json();
   assert.deepStrictEqual([lost.done, lost.failed[0].cancelled, lost.failed[0].error], [[], true, game.sellRefusal], 'retirée mais pas remise en vente : signalé');
   game.sellRefusal = null; game.mine = []; game.sellCalls = []; game.cancelCalls = [];
