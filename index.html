@@ -586,7 +586,7 @@ details.log{margin-top:30px;color:var(--muted);font-size:.9rem}details.log summa
     </nav>
     <section id="subMkAuctions">
       <h2>Enchères programmées</h2>
-      <p class="xnote">Quelques secondes avant la fin, si quelqu'un d'autre mène et que l'offre minimum ne dépasse pas ton plafond, la surcouche enchérit du minimum accepté par le site : l'offre actuelle + 5 % (au moins +1 pièce). Une offre dans les 2 dernières minutes prolonge l'enchère de 2 minutes : elle recommence alors à la nouvelle fin. Ne dépend pas de la pause du marché.</p>
+      <p class="xnote">À un moment tiré au hasard entre 3 minutes et 30 secondes avant la fin (jamais à la dernière seconde), si quelqu'un d'autre mène et que l'offre minimum ne dépasse pas ton plafond, la surcouche enchérit du minimum accepté par le site : l'offre actuelle + 5 % (au moins +1 pièce). Une offre dans les 2 dernières minutes prolonge l'enchère de 2 minutes : elle recommence alors à la nouvelle fin. L'enchère n'est déclarée gagnée qu'une fois la carte arrivée dans ta collection. Ne dépend pas de la pause du marché.</p>
       <div class="glass panel" style="overflow-x:auto"><table class="envy"><thead><tr><th>Carte</th><th>Plafond</th><th>Offre actuelle</th><th>Fin</th><th>État</th><th></th></tr></thead><tbody id="snList"></tbody></table></div>
       <div class="xhead" style="margin-top:22px"><h2>Enchères en cours</h2>
         <input type="search" id="aucSearch" placeholder="Carte ou licence" aria-label="Chercher une enchère" style="width:auto"></div>
@@ -2275,8 +2275,11 @@ function renderMarket() {
     : [el('li', {className: 'xnote', textContent: 'Aucune routine.'})]));
   renderAuctions();
 }
-// ---- Enchères : plafond enregistré côté serveur, l'offre part quelques secondes avant la fin ----
-const SNIPE_STATUS = {won: 'Gagnée', lost: 'Perdue', over: 'Plafond dépassé', error: 'Erreur'};
+// ---- Enchères : plafond enregistré côté serveur, l'offre part entre 3 min et 30 s avant la fin ----
+const SNIPE_STATUS = {won: 'Gagnée', lost: 'Perdue', over: 'Plafond dépassé', error: 'Erreur', unsure: 'Carte non reçue (sans doute perdue)'};
+const snipeWait = s => s.settle != null ? 'Terminée, vérification de la carte…'
+  : s.leading ? `Tu mènes${s.bid ? ' à ' + coins(s.bid) : ''}`
+  : s.lead != null && s.lead_end === s.ends_at ? `Offre prévue vers ${new Date(Date.parse(s.ends_at) - s.lead).toLocaleTimeString('fr-FR')}` : 'En attente de la fin';
 async function saveSnipe(id, max) {
   try { await post('api/snipes', {id, max}); }
   catch (e) { alert(e.message); }
@@ -2287,7 +2290,7 @@ function renderAuctions() {
   const snipeOf = new Map(mk.snipes.map(s => [s.id, s]));
   $('snList').replaceChildren(...(mk.snipes.length ? mk.snipes.map(s => el('tr', {}, cardTd(s.card), el('td', {textContent: coins(s.max)}),
     el('td', {textContent: coins(s.current)}), el('td', {textContent: s.status === 'wait' ? left(s.ends_at) : time(Date.parse(s.ends_at))}),
-    el('td', {textContent: s.status === 'wait' ? (s.leading ? `Tu mènes${s.bid ? ' à ' + coins(s.bid) : ''}` : 'En attente de la fin') : SNIPE_STATUS[s.status] + (s.status === 'won' ? ` à ${coins(s.bid)}` : '')}),
+    el('td', {textContent: s.status === 'wait' ? snipeWait(s) : SNIPE_STATUS[s.status] + (s.status === 'won' ? ` à ${coins(s.bid)}` : '')}),
     el('td', {}, el('button', {type: 'button', className: 'ghost', textContent: s.status === 'wait' ? 'Annuler' : 'Effacer', onclick: () => saveSnipe(s.id, null)}))))
     : [el('tr', {}, el('td', {colSpan: 6, className: 'xnote', textContent: 'Aucune. Choisis une enchère ci-dessous et mets ton plafond.'}))]));
   if ($('aucList').contains(document.activeElement)) return; // ne pas effacer un plafond en cours de saisie

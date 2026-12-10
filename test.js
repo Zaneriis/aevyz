@@ -63,7 +63,7 @@ const fake = http.createServer((req, res) => {
     if (p === '/rest/v1/card_art') return page([{ card_id: 'c1', path: 'a/c1.webp' }]);
     if (p === '/rest/v1/alt_cards') return page([{ id: 'alt1', base_card: 'c3', style: 'Néon', poster_path: null }]);
     if (p === '/rest/v1/openings') return page(game.openings);
-    if (p === '/rest/v1/owned_cards') return page([['ac0', 3], ['ac1', 1], ['ar0', 2], ['ar1', 1], ['am5', 1]].map(([card_id, count]) => ({ card_id, count })));
+    if (p === '/rest/v1/owned_cards') return page([['ac0', 3], ['ac1', 1], ['ar0', 2], ['ar1', 1], ['am5', 1], ...Object.entries(game.ownedExtra || {})].map(([card_id, count]) => ({ card_id, count })));
     if (p === '/rest/v1/card_wishes') return page(['bc0', 'bc1', 'br0', 'br1', 'be3'].map(card_id => ({ card_id })));
     if (p === '/rest/v1/rpc/market_me') return json({ trades: [
       { id: 1, mine: true, status: 'attente', to: 'lui', to_name: 'Lui', give: ['ac1'], get: ['bc0'] }, // envoyé : je donnerais ac1, je recevrais bc0
@@ -121,6 +121,7 @@ const fake = http.createServer((req, res) => {
     if (p === '/rest/v1/rpc/market_bid') {
       const { p_id, p_amount } = JSON.parse(body), l = (game.listings || []).find(x => x.id === p_id);
       (game.bids ||= []).push([p_id, p_amount]);
+      (game.bidLeft ||= []).push(Date.parse(l.ends_at) - Date.now());
       const need = l.bid == null ? l.price : Math.max(l.bid + 1, Math.ceil(l.bid * 1.05));
       if (p_amount < need) return json({ message: 'Offre minimum : ' + need }, 400);
       Object.assign(l, { bid: p_amount, bids: l.bids + 1, leading: true });
@@ -153,7 +154,7 @@ const until = async (fn, what) => {
   assert.fail('Délai dépassé : ' + what);
 };
 const settled = async () => { await sleep(100); await until(async () => !(await state()).running, 'fin du passage'); };
-const env = { ...process.env, PASSWORD: PASS, PORT: String(APP), DATA_DIR: dir, AEVYZ_ORIGIN: `http://127.0.0.1:${FAKE}`, OPEN_DELAY_MS: '0', INTERVAL_MIN: '60', STATS_READS: '0', DELAY_UNIT_MS: '100', SNIPE_LEAD_MS: '300', SNIPE_CHECK_MS: '200', MARKET_CACHE_MS: '0' };
+const env = { ...process.env, PASSWORD: PASS, PORT: String(APP), DATA_DIR: dir, AEVYZ_ORIGIN: `http://127.0.0.1:${FAKE}`, OPEN_DELAY_MS: '0', INTERVAL_MIN: '60', STATS_READS: '0', DELAY_UNIT_MS: '100', SNIPE_MIN_MS: '300', SNIPE_MAX_MS: '600', SNIPE_POLL_MS: '150', SNIPE_SETTLE_TRIES: '3', SNIPE_CHECK_MS: '200', MARKET_CACHE_MS: '0' };
 let app;
 const start = async () => {
   app = spawn(process.execPath, [path.join(__dirname, 'server.js')], { env, stdio: ['ignore', 'ignore', 'inherit'] });
@@ -708,13 +709,13 @@ const start = async () => {
   assert.deepStrictEqual(game.bought.slice(3), [13], 'seulement la carte que Lui n\'a pas');
   await post('/api/routines', { routines: [] });
 
-  // Enchères : offre au minimum du site (+5 %, au moins +1) juste avant la fin, relance si dépassé, jamais au-dessus du plafond.
+  // Enchères : offre au minimum du site (+5 %, au moins +1) entre 3 min et 30 s avant la fin (ici 600 et 300 ms), relance si dépassé, jamais au-dessus du plafond.
   const soon = ms => new Date(Date.now() + ms).toISOString();
   game.listings = [
     { id: 20, card: 'c2', kind: 'enchere', price: 10, bid: 50, bids: 1, leading: false, mine: false, status: 'active', ends_at: soon(1500) },
     { id: 21, card: 'c3', kind: 'enchere', price: 100, bid: null, bids: 0, leading: false, mine: false, status: 'active', ends_at: soon(1500) },
   ];
-  game.bids = [];
+  game.bids = []; game.bidLeft = [];
   m = await (await api('/api/market')).json();
   assert.deepStrictEqual(m.auctions.map(a => [a.id, a.need]), [[20, 53], [21, 100]], 'enchères et offre minimum');
   assert.strictEqual((await post('/api/snipes', { id: 20, max: 52 })).status, 400, 'plafond sous le minimum refusé');
@@ -723,19 +724,41 @@ const start = async () => {
   assert.strictEqual(game.bids.length, 0, 'rien avant la fin');
   await until(async () => game.bids.length >= 2, 'offres juste avant la fin');
   assert.deepStrictEqual(game.bids.slice().sort((a, b) => a[0] - b[0]), [[20, 53], [21, 100]], 'offre minimum, pas le plafond');
+  assert.ok(game.bidLeft.every(t => t >= 200 && t <= 650), 'offres dans la fenêtre, pas à la dernière seconde : ' + game.bidLeft);
   const a20 = game.listings.find(l => l.id === 20), a21 = game.listings.find(l => l.id === 21);
   Object.assign(a20, { bid: 57, leading: false, ends_at: soon(2500) }); // quelqu'un repasse devant, l'enchère est prolongée
   Object.assign(a21, { bid: 101, leading: false, ends_at: soon(2500) }); // minimum 107 > plafond 104
   await until(async () => game.bids.length >= 3, 'surenchère');
   assert.deepStrictEqual(game.bids[2], [20, 60], 'surenchère au minimum suivant');
+  assert.ok(game.bidLeft[2] >= 200 && game.bidLeft[2] <= 650, 'surenchère dans la fenêtre : ' + game.bidLeft[2]);
   await until(async () => (await (await api('/api/market')).json()).snipes.find(s => s.id === 21).status === 'over', 'plafond dépassé');
   game.listings = game.listings.filter(l => l.id !== 20); // fin de l'enchère 20 : je menais
+  await sleep(300);
+  assert.strictEqual((await (await api('/api/market')).json()).snipes.find(s => s.id === 20).status, 'wait', 'pas gagnée tant que la carte n\'est pas arrivée');
+  game.ownedExtra = { c2: 1 };
   await until(async () => (await (await api('/api/market')).json()).snipes.find(s => s.id === 20).status === 'won', 'enchère gagnée');
   m = await (await api('/api/market')).json();
   assert.deepStrictEqual([m.bought[0].card.id, m.bought[0].price, m.bought[0].auction], ['c2', 60, true], 'enchère gagnée dans les achats');
   assert.strictEqual(game.bids.length, 3, "pas d'offre au-delà du plafond");
   await post('/api/snipes', { id: 20, max: null });
   assert.ok(!(await (await api('/api/market')).json()).snipes.some(s => s.id === 20), 'enchère effacée');
+  game.listings = [];
+
+  // Bug « gagnée alors que perdue » : je menais à la dernière lecture, puis l'enchère disparaît sans que la carte arrive.
+  game.listings = [
+    { id: 22, card: 'c3', kind: 'enchere', price: 10, bid: null, bids: 0, leading: false, mine: false, status: 'active', ends_at: soon(1000) },
+    { id: 23, card: 'c1', kind: 'enchere', price: 10, bid: null, bids: 0, leading: false, mine: false, status: 'active', ends_at: soon(1000) },
+  ];
+  assert.strictEqual((await post('/api/snipes', { id: 22, max: 50 })).status, 200);
+  assert.strictEqual((await post('/api/snipes', { id: 23, max: 50 })).status, 200);
+  await until(async () => game.bids.filter(b => b[0] >= 22).length === 2, 'offres sur 22 et 23');
+  game.listings = game.listings.filter(l => l.id !== 22); // 22 disparaît : on menait, mais la carte n'arrive jamais
+  Object.assign(game.listings[0], { status: 'vendue', leading: false }); // 23 terminée, encore visible : un autre a gagné
+  await until(async () => (await (await api('/api/market')).json()).snipes.find(s => s.id === 23).status === 'lost', 'perdue d\'après la fin lue');
+  await until(async () => (await (await api('/api/market')).json()).snipes.find(s => s.id === 22).status === 'unsure', 'carte non reçue : pas gagnée');
+  m = await (await api('/api/market')).json();
+  assert.ok(!m.bought.some(b => ['c3', 'c1'].includes(b.card.id) && b.auction), 'aucune fausse victoire dans les achats');
+  await post('/api/snipes', { id: 22, max: null }); await post('/api/snipes', { id: 23, max: null });
   game.listings = [];
 
   // Marché > Mes annonces : liste, retrait en masse (une annonce avec offres refusée sans bloquer les autres), modification = retrait puis remise en vente.
