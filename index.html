@@ -335,12 +335,13 @@ details.log{margin-top:30px;color:var(--muted);font-size:.9rem}details.log summa
 .envy th[aria-sort]{color:var(--text)}
 .envy .num{text-align:right}
 .envy td.zero{color:#ffffff40}
+#prBody td.stale{color:#FFA04A!important;font-weight:400}
 .reread{display:inline-flex;gap:8px;align-items:center}
 .reread .ghost{padding:4px 11px;font-size:.82rem}
 .plink{color:var(--text);text-decoration:underline;text-decoration-color:var(--line);text-underline-offset:3px}
 .plink:hover{text-decoration-color:var(--accent)}
 #dpHead th[style],#msHead th[style]{color:var(--rc);box-shadow:inset 0 -2px color-mix(in srgb,var(--rc) 70%,transparent)}
-#dpBody td[style]:not(.zero),#msBody td[style]:not(.zero){color:color-mix(in srgb,var(--rc) 75%,#fff);font-weight:700}
+#dpBody td[style]:not(.zero),#msBody td[style]:not(.zero),#prBody td[style]:not(.zero){color:color-mix(in srgb,var(--rc) 75%,#fff);font-weight:700}
 .envy tr.me td{background:#ffc83d0a}
 .envy td button.plink{all:unset;cursor:pointer;font-weight:700}
 .envy td button.plink:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
@@ -418,6 +419,7 @@ details.log{margin-top:30px;color:var(--muted);font-size:.9rem}details.log summa
     <a href="#recyclage">Recyclage</a>
     <a href="#marche">Marché<mark class="pbadge" id="mkBadge" hidden></mark></a>
     <a href="#stats">Stats</a>
+    <a href="#prestige">Prestige</a>
     <a href="#arcade">Arcade</a>
   </nav>
 
@@ -736,6 +738,15 @@ details.log{margin-top:30px;color:var(--muted);font-size:.9rem}details.log summa
           </select></div></div>
       <p class="xnote" id="lvInfo"></p>
       <div class="glass panel" style="overflow-x:auto"><table class="envy"><thead><tr><th>Licence</th><th>Joueurs</th><th>Cartes voulues</th><th>Cartes dans la licence</th></tr></thead><tbody id="lvBody"></tbody></table></div>
+    </section>
+  </div>
+
+  <div id="viewPrestige" hidden>
+    <section>
+      <div class="xhead"><h2>Prestige</h2>
+        <div class="xfilters"><input type="search" id="prSearch" placeholder="Chercher un joueur" aria-label="Chercher un joueur" style="width:auto"></div></div>
+      <p class="xnote" id="prInfo">Prestige repéré quand les cartes uniques d'un joueur chutent d'au moins 80 % entre deux relevés du classement (toutes les 5 min). Boosters : ouverts depuis le dernier prestige (à un relevé près), ou depuis le début du jeu sans prestige. Raretés : cartes uniques de la dernière lecture de sa collection, sur le nombre de cartes en jeu ; en orange, lue avant son dernier prestige. Clique sur une colonne pour trier.</p>
+      <div class="glass panel" style="overflow-x:auto"><table class="envy"><thead><tr id="prHead"></tr></thead><tbody id="prBody"></tbody></table></div>
     </section>
   </div>
 
@@ -2781,9 +2792,46 @@ function renderBoost(d) {
   boostNote = '';
 }
 
+// ---- Prestige : niveau, boosters du cycle en cours et cartes uniques par rareté de chaque joueur ----
+let prData = null, prSort = {col: 'level', desc: true};
+async function loadPrestige() {
+  try { prData = await getJson('api/prestige'); renderPrestige(); }
+  catch (e) { $('prBody').replaceChildren(el('tr', {}, el('td', {colSpan: 11, className: 'xnote', textContent: e.message}))); }
+}
+function renderPrestige() {
+  if (!prData) return;
+  const q = $('prSearch').value.trim().toLowerCase(), {totals} = prData;
+  const cols = [['name', 'Joueur'], ['level', 'Prestige'], ['since', 'Depuis'], ['openedSince', 'Boosters'], ...RARITIES.map((r, i) => [i, r])];
+  const v = (p, col) => typeof col === 'number' ? p.counts?.[col] ?? null : p[col];
+  $('prHead').replaceChildren(...cols.map(([col, label]) => {
+    const th = el('th', {className: col === 'name' ? '' : 'num', style: typeof col === 'number' ? '--rc:' + RCOL[col] : ''}, el('button', {type: 'button', textContent: label + (prSort.col === col ? (prSort.desc ? ' ↓' : ' ↑') : ''), onclick: () => {
+      Object.assign(prSort, prSort.col === col ? {desc: !prSort.desc} : {col, desc: col !== 'name'});
+      renderPrestige();
+    }}));
+    if (prSort.col === col) th.setAttribute('aria-sort', prSort.desc ? 'descending' : 'ascending');
+    return th;
+  }));
+  const dir = prSort.desc ? -1 : 1;
+  const rows = prData.players.filter(p => (p.name || '').toLowerCase().includes(q)).sort((a, b) => prSort.col === 'name'
+    ? dir * (a.name || '').localeCompare(b.name || '', 'fr')
+    : (v(a, prSort.col) == null) - (v(b, prSort.col) == null) || dir * (v(a, prSort.col) - v(b, prSort.col)) || (b.openedSince ?? -1) - (a.openedSince ?? -1));
+  const num = x => x == null ? '–' : x.toLocaleString('fr-FR');
+  $('prBody').replaceChildren(...(rows.length ? rows.map(p => el('tr', {className: p.me ? 'me' : ''},
+    el('td', {}, (p.name || 'Joueur') + (p.me ? ' (toi)' : ''), el('br'), el('small', {textContent: p.countsAt ? 'lue ' + time(p.countsAt) : 'pas encore lue'})),
+    el('td', {className: 'num' + (p.level ? '' : ' zero'), textContent: p.level,
+      title: p.resets.map(r => `${time(r.at)} : ${r.before} → ${r.after} uniques`).join('\n')}),
+    el('td', {className: 'num' + (p.since ? '' : ' zero'), textContent: p.since ? time(p.since) : 'début'}),
+    el('td', {className: 'num', textContent: num(p.openedSince), title: p.opened == null ? '' : `${num(p.opened)} au total`}),
+    ...RARITIES.map((r, i) => { const x = p.counts?.[i];
+      return el('td', {className: 'num' + (x ? '' : ' zero') + (p.stale ? ' stale' : ''), style: '--rc:' + RCOL[i], title: p.stale ? 'Lue avant son dernier prestige' : '',
+        textContent: x == null ? '–' : `${x.toLocaleString('fr-FR')} / ${totals[i]}`}); })))
+    : [el('tr', {}, el('td', {colSpan: cols.length, className: 'xnote', textContent: 'Aucun joueur.'}))]));
+}
+$('prSearch').oninput = renderPrestige;
+
 function showView() {
-  const views = {'#echanges': 'viewTrades', '#echanges-attente': 'viewTrades', '#echanges-historique': 'viewTrades', '#echanges-boost': 'viewTrades', '#recyclage': 'viewRecycle', '#marche': 'viewMarket', '#marche-encheres': 'viewMarket', '#marche-vente': 'viewMarket', '#marche-annonces': 'viewMarket', '#stats': 'viewStats', '#stats-licences': 'viewStats', '#stats-doublons': 'viewStats', '#stats-manques': 'viewStats', '#arcade': 'viewArcade'}, view = views[location.hash] || 'viewBoosters';
-  for (const id of ['viewBoosters', 'viewTrades', 'viewRecycle', 'viewMarket', 'viewStats', 'viewArcade']) $(id).hidden = id !== view;
+  const views = {'#echanges': 'viewTrades', '#echanges-attente': 'viewTrades', '#echanges-historique': 'viewTrades', '#echanges-boost': 'viewTrades', '#recyclage': 'viewRecycle', '#marche': 'viewMarket', '#marche-encheres': 'viewMarket', '#marche-vente': 'viewMarket', '#marche-annonces': 'viewMarket', '#stats': 'viewStats', '#stats-licences': 'viewStats', '#stats-doublons': 'viewStats', '#stats-manques': 'viewStats', '#prestige': 'viewPrestige', '#arcade': 'viewArcade'}, view = views[location.hash] || 'viewBoosters';
+  for (const id of ['viewBoosters', 'viewTrades', 'viewRecycle', 'viewMarket', 'viewStats', 'viewPrestige', 'viewArcade']) $(id).hidden = id !== view;
   if (view === 'viewMarket') { mkNewSince ??= mkSeenAt; loadMarket(); } else mkNewSince = null; // nouveaux achats surlignés pendant la visite
   paintMkBadge();
   $('subMkFixed').hidden = location.hash !== '#marche';
@@ -2814,6 +2862,7 @@ function showView() {
   if (propose || boost) { scanStopped = false; loadPlayers().then(scanPlayers); }
   if (view === 'viewRecycle') loadRecycle();
   if (view === 'viewArcade') loadDle();
+  if (view === 'viewPrestige') loadPrestige();
   document.querySelectorAll('.subtabs a').forEach(a => { if (a.hash === location.hash) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
 }
 function saveFilters() {
