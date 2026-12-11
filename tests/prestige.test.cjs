@@ -39,11 +39,16 @@ test('chute des cartes uniques seule (doublons vendus) : pas de prestige, on sui
   assert.equal(prestigeCycles([{ at: 1, total: 500, uniq: 300, opened: 1 }, { at: 2, total: 450, uniq: 30, opened: 2 }]).level, 0);
 });
 test('route : rien sans conditions connues, sinon chaque condition avec le compte du joueur', () => {
+  const saved = CRIT.splice(0);
   assert.equal(prestigeRoute(1, [1, 2, 3, 4, 5, 6], 10), null);
   CRIT.push({ key: 0, need: 5 }, { key: 5, need: 6 }, { key: 'opened', need: 20 });
   const r = plain(prestigeRoute(1, [10, 0, 0, 0, 0, 3], 25));
   assert.deepEqual([r.target, r.done, r.conds.map(c => c.ok)], [2, 2, [true, false, true]]);
   assert.equal(plain(prestigeRoute(1, null, null)).done, 0, 'collection pas lue : rien de rempli');
   assert.equal(plain(prestigeRoute(4, [10, 0, 0, 0, 0, 3], 25)).target, 5, 'mêmes conditions à chaque niveau');
-  CRIT.length = 0;
+  CRIT.splice(0, CRIT.length, ...saved);
+});
+test('seuils de Léo : 7 conditions, Mythiques Alternatives absentes', () => {
+  const r = plain(prestigeRoute(1, [606, 362, 432, 151, 368, 106], 325));
+  assert.deepEqual([r.conds.length, r.done, r.conds.map(c => c.key)], [7, 2, [0, 1, 2, 3, 4, 5, 'opened']]);
 });

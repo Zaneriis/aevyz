@@ -538,8 +538,11 @@ const PRESTIGE_DROP = 0.8, PRESTIGE_MIN_TOTAL = 20; // en dessous de 20 exemplai
 const PRESTIGE_RARITIES = 6; // Communes à Mythiques : les Mythiques Alternatives (rareté 6) ne comptent pas
 // Conditions pour passer au prestige suivant, les mêmes à chaque niveau : [{ key, need }].
 // key : une rareté (0 à 5, cartes uniques de cette rareté) ou 'opened' (boosters ouverts dans le cycle).
-// ponytail: vide en attendant la liste de Léo ; liste vide, pas de route affichée.
-const PRESTIGE_CRITERIA = [];
+// Seuils donnés par Léo (page « Ta route vers Prestige » du jeu). Liste vide : pas de route affichée.
+const PRESTIGE_CRITERIA = [
+  { key: 0, need: 1511 }, { key: 1, need: 1201 }, { key: 2, need: 1358 }, { key: 3, need: 585 }, { key: 4, need: 90 }, { key: 5, need: 15 },
+  { key: 'opened', need: 1500 },
+];
 // snaps : relevés [{ at, total, opened }] dans l'ordre. Le cycle commence au premier relevé après la chute ;
 // ses boosters se comptent depuis le dernier relevé d'avant (incertitude : l'intervalle entre deux relevés).
 function prestigeCycles(snaps) {
