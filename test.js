@@ -597,8 +597,8 @@ const start = async () => {
     assert.deepStrictEqual(pr.totals, [6, 1, 4, 1, 1, 2]);
     const prive = pr.players.find(x => x.id === 'prive');
     assert.deepStrictEqual([prive.level, prive.counts, prive.stale], [0, null, false], 'collection privée : pas de raretés, pas d\'alerte'); }
-  // Prestige de Lui : 100 exemplaires puis 5. Ses raretés ont été lues avant : signalées comme anciennes.
-  game.board[1].total = 100;
+  // Prestige de Lui : 3 000 exemplaires puis 5. Ses raretés ont été lues avant : signalées comme anciennes.
+  game.board[1].total = 3000;
   await restart();
   await until(async () => (await (await api('/api/stats/player?id=lui')).json()).snaps.length === 4, 'relevé avant prestige');
   game.board[1].total = 5;

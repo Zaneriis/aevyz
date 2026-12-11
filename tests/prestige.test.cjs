@@ -15,28 +15,29 @@ test('aucun prestige : boosters depuis le début du jeu', () => {
   assert.deepEqual([c.level, c.since, c.openedSince], [0, null, 14]);
 });
 test('chute de 80 % : nouveau cycle, boosters comptés depuis le relevé d\'avant', () => {
-  const c = prestigeCycles([{ at: 1, total: 300, opened: 50 }, { at: 2, total: 310, opened: 52 }, { at: 3, total: 12, opened: 53 }, { at: 4, total: 40, opened: 60 }]);
+  const c = prestigeCycles([{ at: 1, total: 30000, opened: 50 }, { at: 2, total: 31000, opened: 52 }, { at: 3, total: 1200, opened: 53 }, { at: 4, total: 4000, opened: 60 }]);
   assert.deepEqual([c.level, c.since, c.openedSince], [1, 3, 8]);
-  assert.deepEqual(plain(c.resets), [{ at: 3, before: 310, after: 12, opened: 52 }]);
+  assert.deepEqual(plain(c.resets), [{ at: 3, before: 31000, after: 1200, opened: 52 }]);
 });
 test('chute moindre ou petite collection : pas de prestige', () => {
-  assert.equal(prestigeCycles([{ at: 1, total: 300, opened: 1 }, { at: 2, total: 100, opened: 2 }]).level, 0);
-  assert.equal(prestigeCycles([{ at: 1, total: 10, opened: 1 }, { at: 2, total: 1, opened: 2 }]).level, 0);
+  assert.equal(prestigeCycles([{ at: 1, total: 30000, opened: 1 }, { at: 2, total: 10000, opened: 2 }]).level, 0);
+  assert.equal(prestigeCycles([{ at: 1, total: 2999, opened: 1 }, { at: 2, total: 100, opened: 2 }]).level, 0, 'moins de 3 000 cartes avant la chute');
+  assert.equal(prestigeCycles([{ at: 1, total: 3000, opened: 1 }, { at: 2, total: 600, opened: 2 }]).level, 1, '3 000 cartes pile : prestige');
 });
 test('chute d\'exactement 80 % : prestige (pas d\'erreur d\'arrondi)', () => {
-  assert.equal(prestigeCycles([{ at: 1, total: 100, opened: 1 }, { at: 2, total: 20, opened: 2 }]).level, 1);
-  assert.equal(prestigeCycles([{ at: 1, total: 100, opened: 1 }, { at: 2, total: 21, opened: 2 }]).level, 0);
-  assert.equal(prestigeCycles([{ at: 1, total: 310, opened: 1 }, { at: 2, total: 62, opened: 2 }]).level, 1);
+  assert.equal(prestigeCycles([{ at: 1, total: 10000, opened: 1 }, { at: 2, total: 2000, opened: 2 }]).level, 1);
+  assert.equal(prestigeCycles([{ at: 1, total: 10000, opened: 1 }, { at: 2, total: 2001, opened: 2 }]).level, 0);
+  assert.equal(prestigeCycles([{ at: 1, total: 31000, opened: 1 }, { at: 2, total: 6200, opened: 2 }]).level, 1);
 });
 test('deux prestiges, pic remis à zéro après chacun', () => {
-  const c = prestigeCycles([{ at: 1, total: 200, opened: 10 }, { at: 2, total: 5, opened: 11 }, { at: 3, total: 250, opened: 40 }, { at: 4, total: 30, opened: 41 }, { at: 5, total: 35, opened: 45 }]);
+  const c = prestigeCycles([{ at: 1, total: 20000, opened: 10 }, { at: 2, total: 500, opened: 11 }, { at: 3, total: 25000, opened: 40 }, { at: 4, total: 3000, opened: 41 }, { at: 5, total: 3500, opened: 45 }]);
   assert.deepEqual([c.level, c.since, c.openedSince], [2, 4, 5]);
 });
 test('pas de relevé : rien de connu', () => {
   assert.deepEqual(plain(prestigeCycles([])), { level: 0, since: null, resets: [], opened: null, openedSince: null });
 });
 test('chute des cartes uniques seule (doublons vendus) : pas de prestige, on suit le total', () => {
-  assert.equal(prestigeCycles([{ at: 1, total: 500, uniq: 300, opened: 1 }, { at: 2, total: 450, uniq: 30, opened: 2 }]).level, 0);
+  assert.equal(prestigeCycles([{ at: 1, total: 5000, uniq: 300, opened: 1 }, { at: 2, total: 4500, uniq: 30, opened: 2 }]).level, 0);
 });
 test('route : rien sans conditions connues, sinon chaque condition avec le compte du joueur', () => {
   const saved = CRIT.splice(0);
