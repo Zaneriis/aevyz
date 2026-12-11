@@ -1341,7 +1341,7 @@ async function saveSnipe({ id, max }) {
 }
 
 // Marché > Vendre : mes cartes avec leur cote, puis la mise en vente en masse, une annonce à prix fixe par exemplaire, comme le site.
-const SELL_MAX = 50, SELL_HOURS = [24, 72, 168];
+const SELL_MAX = 70, SELL_HOURS = [24, 72, 168];
 async function sellable() {
   const [m, k] = await Promise.all([mineData(), cotes()]), catalog = catalogMap(), cards = [];
   for (const [id, n] of m.owned) {
