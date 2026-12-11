@@ -532,6 +532,39 @@ function statsPlayers() {
     FROM players p LEFT JOIN snaps s ON s.player = p.id AND s.at = (SELECT MAX(at) FROM snaps WHERE player = p.id) ORDER BY s.pos_uniq IS NULL, s.pos_uniq`).all()
     .map(p => ({ ...p, dupes: p.dupes ? JSON.parse(p.dupes) : null, me: p.id === me }));
 }
+// ---- Prestige : un prestige remet la collection à zéro ; on le repère à une chute des cartes uniques d'au moins 80 %. ----
+// PRESTIGE-START
+const PRESTIGE_DROP = 0.8, PRESTIGE_MIN_UNIQ = 20; // en dessous de 20 uniques, une chute n'est pas un prestige (ventes, échanges)
+// snaps : relevés [{ at, uniq, opened }] dans l'ordre. Le cycle commence au premier relevé après la chute ;
+// ses boosters se comptent depuis le dernier relevé d'avant (incertitude : l'intervalle entre deux relevés).
+function prestigeCycles(snaps) {
+  const resets = [];
+  let peak = null, prevOpened = null;
+  for (const s of snaps) {
+    if (s.uniq != null) {
+      if (peak >= PRESTIGE_MIN_UNIQ && peak - s.uniq >= peak * PRESTIGE_DROP - 1e-9) { // pas de 1 - 0.8 (= 0.1999…) : 100 → 20 est bien une chute de 80 %
+        resets.push({ at: s.at, before: peak, after: s.uniq, opened: prevOpened ?? s.opened ?? 0 }); peak = s.uniq; }
+      else peak = Math.max(peak ?? 0, s.uniq);
+    }
+    if (s.opened != null) prevOpened = s.opened;
+  }
+  const last = resets.at(-1), opened = prevOpened;
+  return { level: resets.length, since: last?.at ?? null, resets, opened, openedSince: opened == null ? null : opened - (last?.opened ?? 0) };
+}
+// PRESTIGE-END
+function prestigeRows() {
+  const me = kvGet('session')?.user_id, snaps = db.prepare('SELECT player, at, uniq, opened FROM snaps ORDER BY player, at').all(), byPlayer = new Map();
+  for (const s of snaps) (byPlayer.get(s.player) || byPlayer.set(s.player, []).get(s.player)).push(s);
+  const rar = new Map(db.prepare('SELECT r.player, r.at, r.counts FROM rar_snaps r WHERE r.at = (SELECT MAX(at) FROM rar_snaps WHERE player = r.player)').all().map(r => [r.player, r]));
+  const players = db.prepare('SELECT id, name, avatar, read_at FROM players').all().map(p => {
+    const c = prestigeCycles(byPlayer.get(p.id) || []), r = rar.get(p.id), list = byPlayer.get(p.id);
+    return { id: p.id, name: p.name, avatar: p.avatar, me: p.id === me, read_at: p.read_at, ...c, uniq: list?.at(-1)?.uniq ?? null,
+      counts: r ? JSON.parse(r.counts) : null, countsAt: r?.at ?? null, stale: !!(r && c.since && r.at < c.since) }; // raretés lues avant le dernier prestige
+  });
+  const totals = db.prepare('SELECT rarity, COUNT(*) AS n FROM cards WHERE rarity IS NOT NULL AND active IS NOT 0 GROUP BY rarity').all()
+    .reduce((t, r) => { t[r.rarity] = r.n; return t; }, [0, 0, 0, 0, 0, 0, 0]);
+  return { players, totals, drop: PRESTIGE_DROP };
+}
 // Envies d'un joueur par licence (la plus voulue d'abord), avec combien j'en ai ; null si ses envies n'ont pas été lues.
 function wishesByLicence(id) {
   const w = db.prepare('SELECT wishes FROM players WHERE id = ?').get(id)?.wishes;
@@ -1394,6 +1427,7 @@ const server = http.createServer(async (req, res) => {
       return send(200, { ...d, players: d.players.map(p => ({ ...p, active_at: act.get(p.id) ?? null })) });
     }
     if (req.method === 'GET' && url.pathname === '/api/stats/players') return send(200, statsPlayers());
+    if (req.method === 'GET' && url.pathname === '/api/prestige') return send(200, prestigeRows());
     if (req.method === 'GET' && url.pathname === '/api/stats/player') return send(200, statsPlayer(url.searchParams.get('id') || ''));
     if (req.method === 'GET' && url.pathname === '/api/stats/licences') return send(200, licenceEnvy());
     if (req.method === 'GET' && url.pathname === '/api/stats/licence') return send(200, licenceWishers(url.searchParams.get('name') || ''));
