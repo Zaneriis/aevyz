@@ -40,9 +40,10 @@ test('chute des cartes uniques seule (doublons vendus) : pas de prestige, on sui
 });
 test('route : rien sans conditions connues, sinon chaque condition avec le compte du joueur', () => {
   assert.equal(prestigeRoute(1, [1, 2, 3, 4, 5, 6], 10), null);
-  CRIT[2] = [{ key: 0, need: 5 }, { key: 5, need: 6 }, { key: 'opened', need: 20 }];
+  CRIT.push({ key: 0, need: 5 }, { key: 5, need: 6 }, { key: 'opened', need: 20 });
   const r = plain(prestigeRoute(1, [10, 0, 0, 0, 0, 3], 25));
   assert.deepEqual([r.target, r.done, r.conds.map(c => c.ok)], [2, 2, [true, false, true]]);
   assert.equal(plain(prestigeRoute(1, null, null)).done, 0, 'collection pas lue : rien de rempli');
-  delete CRIT[2];
+  assert.equal(plain(prestigeRoute(4, [10, 0, 0, 0, 0, 3], 25)).target, 5, 'mêmes conditions à chaque niveau');
+  CRIT.length = 0;
 });

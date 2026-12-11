@@ -536,10 +536,10 @@ function statsPlayers() {
 // PRESTIGE-START
 const PRESTIGE_DROP = 0.8, PRESTIGE_MIN_TOTAL = 20; // en dessous de 20 exemplaires, une chute n'est pas un prestige (ventes, échanges)
 const PRESTIGE_RARITIES = 6; // Communes à Mythiques : les Mythiques Alternatives (rareté 6) ne comptent pas
-// Conditions pour passer au prestige suivant, par niveau visé : { niveau: [{ key, need }] }.
+// Conditions pour passer au prestige suivant, les mêmes à chaque niveau : [{ key, need }].
 // key : une rareté (0 à 5, cartes uniques de cette rareté) ou 'opened' (boosters ouverts dans le cycle).
-// ponytail: vide en attendant la liste de Léo ; un niveau absent n'affiche pas de route.
-const PRESTIGE_CRITERIA = {};
+// ponytail: vide en attendant la liste de Léo ; liste vide, pas de route affichée.
+const PRESTIGE_CRITERIA = [];
 // snaps : relevés [{ at, total, opened }] dans l'ordre. Le cycle commence au premier relevé après la chute ;
 // ses boosters se comptent depuis le dernier relevé d'avant (incertitude : l'intervalle entre deux relevés).
 function prestigeCycles(snaps) {
@@ -556,11 +556,10 @@ function prestigeCycles(snaps) {
   const last = resets.at(-1), opened = prevOpened;
   return { level: resets.length, since: last?.at ?? null, resets, opened, openedSince: opened == null ? null : opened - (last?.opened ?? 0) };
 }
-// Route vers le prestige suivant : chaque condition avec où en est le joueur ; null si les conditions de ce niveau ne sont pas connues.
+// Route vers le prestige suivant : chaque condition avec où en est le joueur ; null tant que les conditions ne sont pas connues.
 function prestigeRoute(level, counts, openedSince) {
-  const list = PRESTIGE_CRITERIA[level + 1];
-  if (!list?.length) return null;
-  const conds = list.map(({ key, need }) => {
+  if (!PRESTIGE_CRITERIA.length) return null;
+  const conds = PRESTIGE_CRITERIA.map(({ key, need }) => {
     const have = key === 'opened' ? openedSince : counts?.[key] ?? null;
     return { key, need, have, ok: have != null && have >= need };
   });
