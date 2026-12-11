@@ -560,8 +560,10 @@ function prestigeCycles(snaps) {
   return { level: resets.length, since: last?.at ?? null, resets, opened, openedSince: opened == null ? null : opened - (last?.opened ?? 0) };
 }
 // Route vers le prestige suivant : chaque condition avec où en est le joueur ; null tant que les conditions ne sont pas connues.
-function prestigeRoute(level, counts, openedSince) {
+// stale : raretés lues avant le dernier prestige, donc d'une collection remise à zéro depuis : conditions de rareté inconnues.
+function prestigeRoute(level, counts, openedSince, stale = false) {
   if (!PRESTIGE_CRITERIA.length) return null;
+  if (stale) counts = null;
   const conds = PRESTIGE_CRITERIA.map(({ key, need }) => {
     const have = key === 'opened' ? openedSince : counts?.[key] ?? null;
     return { key, need, have, ok: have != null && have >= need };
@@ -575,10 +577,10 @@ function prestigeRows() {
   const rar = new Map(db.prepare('SELECT r.player, r.at, r.counts FROM rar_snaps r WHERE r.at = (SELECT MAX(at) FROM rar_snaps WHERE player = r.player)').all().map(r => [r.player, r]));
   const players = db.prepare('SELECT id, name, avatar, read_at FROM players').all().map(p => {
     const c = prestigeCycles(byPlayer.get(p.id) || []), r = rar.get(p.id), list = byPlayer.get(p.id);
-    const counts = r ? JSON.parse(r.counts).slice(0, PRESTIGE_RARITIES) : null;
+    const counts = r ? JSON.parse(r.counts).slice(0, PRESTIGE_RARITIES) : null, stale = !!(r && c.since && r.at < c.since); // raretés lues avant le dernier prestige
     return { id: p.id, name: p.name, avatar: p.avatar, me: p.id === me, read_at: p.read_at, ...c, total: list?.at(-1)?.total ?? null, uniq: list?.at(-1)?.uniq ?? null,
-      counts, countsAt: r?.at ?? null, stale: !!(r && c.since && r.at < c.since), // raretés lues avant le dernier prestige
-      route: prestigeRoute(c.level, counts, c.openedSince) };
+      counts, countsAt: r?.at ?? null, stale,
+      route: prestigeRoute(c.level, counts, c.openedSince, stale) };
   });
   const totals = db.prepare('SELECT rarity, COUNT(*) AS n FROM cards WHERE rarity IS NOT NULL AND rarity < ? AND active IS NOT 0 GROUP BY rarity').all(PRESTIGE_RARITIES)
     .reduce((t, r) => { t[r.rarity] = r.n; return t; }, Array(PRESTIGE_RARITIES).fill(0));

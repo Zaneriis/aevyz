@@ -52,3 +52,8 @@ test('seuils de Léo : 7 conditions, Mythiques Alternatives absentes', () => {
   const r = plain(prestigeRoute(1, [606, 362, 432, 151, 368, 106], 325));
   assert.deepEqual([r.conds.length, r.done, r.conds.map(c => c.key)], [7, 2, [0, 1, 2, 3, 4, 5, 'opened']]);
 });
+test('raretés lues avant le dernier prestige : conditions de rareté non remplies, boosters comptés', () => {
+  const r = plain(prestigeRoute(1, [1600, 1300, 1400, 600, 100, 20], 1500, true));
+  assert.deepEqual([r.done, r.conds.map(c => c.ok)], [1, [false, false, false, false, false, false, true]]);
+  assert.equal(plain(prestigeRoute(1, [1600, 1300, 1400, 600, 100, 20], 1500)).done, 7);
+});
