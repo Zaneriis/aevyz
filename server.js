@@ -1232,16 +1232,21 @@ async function fireSnipe(id) {
   // l'enchère n'est déclarée gagnée que si la carte est bien arrivée dans la collection.
   if (!l || (l.status ?? 'active') !== 'active' || Date.parse(l.ends_at) <= Date.now()) {
     if (l && !l.leading || !l && !s.leading) return end('lost', 'perdue');
+    if (s.owned0 == null) return end('unsure', 'terminée, victoire impossible à vérifier (collection non relue avant l\'offre)');
     let n;
     try { n = await ownedCount(s.card); } catch (e) { log(`Enchère ${name} : collection illisible (${e.message})`); }
-    if (s.owned0 == null) return end('unsure', 'terminée, victoire impossible à vérifier (collection non relue avant l\'offre)');
     if (n != null && n > s.owned0) return end('won', `gagnée à ${s.bid} pièces`);
     const settle = (s.settle || 0) + 1;
     if (settle <= SNIPE_SETTLE_TRIES) { setSnipe(id, { settle }); return retry(SNIPE_CHECK_MS); }
     return end('unsure', 'terminée sans que la carte arrive : sans doute perdue');
   }
   const cur = { ends_at: l.ends_at, leading: !!l.leading, current: l.bid ?? null, settle: null };
-  if (l.leading) { setSnipe(id, cur); return armSnipe({ ...s, ...cur }); }
+  if (l.leading) {
+    // On mène : le compte d'exemplaires est relu dans la fenêtre de surveillance. Une carte obtenue d'ici là (booster, achat, échange)
+    // ne doit pas passer pour la victoire ; la carte gagnée, elle, n'arrive qu'après la fin.
+    if (Date.parse(l.ends_at) - Date.now() <= SNIPE_MAX_MS) { const n = await ownedCount(s.card).catch(() => null); if (n != null) cur.owned0 = n; }
+    setSnipe(id, cur); return armSnipe({ ...s, ...cur });
+  }
   const t = withLead({ ...s, ...cur });
   if (Date.parse(t.ends_at) - t.lead - Date.now() > 1000) { setSnipe(id, cur); return armSnipe(t); } // trop tôt
   const need = minBid(l);
@@ -1272,7 +1277,7 @@ async function saveSnipe({ id, max }) {
   if (!Number.isInteger(max) || max < minBid(l)) return [400, { error: `Plafond trop bas : l'offre minimum est de ${minBid(l)} pièces.` }];
   const old = snipes().find(s => s.id === id);
   // Exemplaires déjà possédés : la victoire se vérifie à l'arrivée d'un exemplaire de plus.
-  const owned0 = old?.owned0 ?? await ownedCount(l.card).catch(() => null);
+  const owned0 = await ownedCount(l.card).catch(() => old?.owned0 ?? null); // relu à chaque enregistrement : l'ancien compte peut dater
   const s = { id, card: l.card, max, ends_at: l.ends_at, leading: !!l.leading, current: l.bid ?? null, bid: old?.bid ?? (l.leading ? l.bid : null), status: 'wait', at: old?.at ?? Date.now(),
     owned0, ...(old?.lead_end === l.ends_at ? { lead: old.lead, lead_end: old.lead_end } : {}) };
   kvSet('snipes', [s, ...snipes().filter(x => x.id !== id)].slice(0, 100));

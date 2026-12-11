@@ -752,13 +752,16 @@ const start = async () => {
   assert.strictEqual((await post('/api/snipes', { id: 22, max: 50 })).status, 200);
   assert.strictEqual((await post('/api/snipes', { id: 23, max: 50 })).status, 200);
   await until(async () => game.bids.filter(b => b[0] >= 22).length === 2, 'offres sur 22 et 23');
-  game.listings = game.listings.filter(l => l.id !== 22); // 22 disparaît : on menait, mais la carte n'arrive jamais
+  game.ownedExtra = { ...game.ownedExtra, c3: 1 }; // un exemplaire de c3 arrive par une autre voie pendant que je mène
+  await sleep(250); // au moins une relecture pendant la surveillance
+  game.listings = game.listings.filter(l => l.id !== 22); // 22 disparaît : on menait, mais la carte gagnée n'arrive jamais
   Object.assign(game.listings[0], { status: 'vendue', leading: false }); // 23 terminée, encore visible : un autre a gagné
   await until(async () => (await (await api('/api/market')).json()).snipes.find(s => s.id === 23).status === 'lost', 'perdue d\'après la fin lue');
   await until(async () => (await (await api('/api/market')).json()).snipes.find(s => s.id === 22).status === 'unsure', 'carte non reçue : pas gagnée');
   m = await (await api('/api/market')).json();
   assert.ok(!m.bought.some(b => ['c3', 'c1'].includes(b.card.id) && b.auction), 'aucune fausse victoire dans les achats');
   await post('/api/snipes', { id: 22, max: null }); await post('/api/snipes', { id: 23, max: null });
+  delete game.ownedExtra.c3;
   game.listings = [];
 
   // Marché > Mes annonces : liste, retrait en masse (une annonce avec offres refusée sans bloquer les autres), modification = retrait puis remise en vente.
