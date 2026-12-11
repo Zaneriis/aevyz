@@ -584,7 +584,7 @@ function prestigeRows() {
   });
   const totals = db.prepare('SELECT rarity, COUNT(*) AS n FROM cards WHERE rarity IS NOT NULL AND rarity < ? AND active IS NOT 0 GROUP BY rarity').all(PRESTIGE_RARITIES)
     .reduce((t, r) => { t[r.rarity] = r.n; return t; }, Array(PRESTIGE_RARITIES).fill(0));
-  return { players, totals, drop: PRESTIGE_DROP };
+  return { players, totals, drop: PRESTIGE_DROP, criteria: PRESTIGE_CRITERIA };
 }
 // Envies d'un joueur par licence (la plus voulue d'abord), avec combien j'en ai ; null si ses envies n'ont pas été lues.
 function wishesByLicence(id) {

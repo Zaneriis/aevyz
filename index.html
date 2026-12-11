@@ -336,6 +336,7 @@ details.log{margin-top:30px;color:var(--muted);font-size:.9rem}details.log summa
 .envy .num{text-align:right}
 .envy td.zero{color:#ffffff40}
 #prBody td.stale{color:#FFA04A!important;font-weight:400}
+#prBody td .pct{font-size:1.05rem}
 .reread{display:inline-flex;gap:8px;align-items:center}
 .reread .ghost{padding:4px 11px;font-size:.82rem}
 .plink{color:var(--text);text-decoration:underline;text-decoration-color:var(--line);text-underline-offset:3px}
@@ -745,7 +746,7 @@ details.log{margin-top:30px;color:var(--muted);font-size:.9rem}details.log summa
     <section>
       <div class="xhead"><h2>Prestige</h2>
         <div class="xfilters"><input type="search" id="prSearch" placeholder="Chercher un joueur" aria-label="Chercher un joueur" style="width:auto"></div></div>
-      <p class="xnote" id="prInfo">Prestige repéré quand le total de cartes d'un joueur (exemplaires, doublons compris) chute d'au moins 80 % entre deux relevés du classement (toutes les 5 min), s'il avait au moins 3 000 cartes avant. Boosters : ouverts depuis le dernier prestige (à un relevé près), ou depuis le début du jeu sans prestige. Raretés : cartes uniques de la dernière lecture de sa collection, sur le nombre de cartes en jeu (Mythiques Alternatives ignorées) ; en orange, lue avant son dernier prestige. Route : conditions remplies pour le prestige suivant. Clique sur une colonne pour trier.</p>
+      <p class="xnote" id="prInfo">Prestige repéré quand le total de cartes d'un joueur (exemplaires, doublons compris) chute d'au moins 80 % entre deux relevés du classement (toutes les 5 min), s'il avait au moins 3 000 cartes avant. Boosters : ouverts depuis le dernier prestige (à un relevé près), ou depuis le début du jeu sans prestige. Raretés : cartes uniques de la dernière lecture de sa collection, sur le seuil du prestige (Mythiques Alternatives ignorées) ; en orange, lue avant son dernier prestige. Route : conditions remplies pour le prestige suivant. Pour chaque condition, le pourcentage atteint (plafonné à 100 %), avec le compte en dessous. Clique sur une colonne pour trier.</p>
       <div class="glass panel" style="overflow-x:auto"><table class="envy"><thead><tr id="prHead"></tr></thead><tbody id="prBody"></tbody></table></div>
     </section>
   </div>
@@ -2805,10 +2806,10 @@ function renderPrestige() {
   if (!prData) return;
   const q = $('prSearch').value.trim().toLowerCase(), {totals} = prData;
   const rars = RARITIES.slice(0, totals.length), hasRoute = prData.players.some(p => p.route); // Mythiques Alternatives exclues
-  const cols = [['name', 'Joueur'], ['level', 'Prestige'], ['since', 'Depuis'], ['openedSince', 'Boosters'], ...(hasRoute ? [['route', 'Route']] : []), ...rars.map((r, i) => [i, r])];
+  const cols = [['name', 'Joueur'], ['level', 'Prestige'], ['since', 'Depuis'], ...(hasRoute ? [['route', 'Route']] : []), ...rars.map((r, i) => [i, r]), ['openedSince', 'Boosters']];
   const v = (p, col) => typeof col === 'number' ? p.counts?.[col] ?? null : col === 'route' ? (p.route ? p.route.done / p.route.conds.length : null) : p[col];
   $('prHead').replaceChildren(...cols.map(([col, label]) => {
-    const th = el('th', {className: col === 'name' ? '' : 'num', style: typeof col === 'number' ? '--rc:' + RCOL[col] : ''}, el('button', {type: 'button', textContent: label + (prSort.col === col ? (prSort.desc ? ' ↓' : ' ↑') : ''), onclick: () => {
+    const th = el('th', {className: col === 'name' ? '' : 'num', style: typeof col === 'number' ? '--rc:' + RCOL[col] : col === 'openedSince' ? '--rc:#7B7FF0' : ''}, el('button', {type: 'button', textContent: label + (prSort.col === col ? (prSort.desc ? ' ↓' : ' ↑') : ''), onclick: () => {
       Object.assign(prSort, prSort.col === col ? {desc: !prSort.desc} : {col, desc: col !== 'name'});
       renderPrestige();
     }}));
@@ -2820,17 +2821,21 @@ function renderPrestige() {
     ? dir * (a.name || '').localeCompare(b.name || '', 'fr')
     : (v(a, prSort.col) == null) - (v(b, prSort.col) == null) || dir * (v(a, prSort.col) - v(b, prSort.col)) || (b.openedSince ?? -1) - (a.openedSince ?? -1));
   const num = x => x == null ? '–' : x.toLocaleString('fr-FR');
+  const need = key => prData.criteria?.find(c => c.key === key)?.need;
+  // Condition du prestige : pourcentage atteint en avant, compte sur seuil en dessous.
+  const progress = (x, n) => x == null ? ['–'] : n ? [el('span', {className: 'pct', textContent: Math.min(100, Math.floor(x * 100 / n)) + ' %'}), el('small', {textContent: `${num(x)} / ${num(n)}`})] : [`${num(x)} / ${num(n)}`];
   $('prBody').replaceChildren(...(rows.length ? rows.map(p => el('tr', {className: p.me ? 'me' : ''},
     el('td', {}, (p.name || 'Joueur') + (p.me ? ' (toi)' : ''), el('br'), el('small', {textContent: p.countsAt ? 'lue ' + time(p.countsAt) : 'pas encore lue'})),
     el('td', {className: 'num' + (p.level ? '' : ' zero'), textContent: p.level,
       title: p.resets.map(r => `${time(r.at)} : ${r.before} → ${r.after} cartes`).join('\n')}),
     el('td', {className: 'num' + (p.since ? '' : ' zero'), textContent: p.since ? time(p.since) : 'début'}),
-    el('td', {className: 'num', textContent: num(p.openedSince), title: p.opened == null ? '' : `${num(p.opened)} au total`}),
     ...(hasRoute ? [el('td', {className: 'num' + (p.route ? '' : ' zero'), textContent: p.route ? `${p.route.done} / ${p.route.conds.length}` : '–',
-      title: p.route ? `Vers Prestige ${p.route.target}\n` + p.route.conds.map(c => `${c.ok ? '✓' : '✗'} ${c.key === 'opened' ? 'Boosters ouverts dans ce cycle' : rars[c.key] + 's différentes'} : ${num(c.have)} / ${num(c.need)}`).join('\n') : ''})] : []),
+      title: p.route ? `Vers Prestige ${p.route.target}\n` + p.route.conds.map(c => `${c.ok ? '✓' : '✗'} ${c.key === 'opened' ? 'Boosters ouverts dans ce cycle' : rars[c.key] + 's différentes'} : ${c.have == null ? '–' : Math.min(100, Math.floor(c.have * 100 / c.need)) + ' %'} (${num(c.have)} / ${num(c.need)})`).join('\n') : ''})] : []),
     ...rars.map((r, i) => { const x = p.counts?.[i];
       return el('td', {className: 'num' + (x ? '' : ' zero') + (p.stale ? ' stale' : ''), style: '--rc:' + RCOL[i], title: p.stale ? 'Lue avant son dernier prestige' : '',
-        textContent: x == null ? '–' : `${x.toLocaleString('fr-FR')} / ${totals[i]}`}); })))
+        }, ...progress(x, need(i) ?? totals[i])); }),
+    el('td', {className: 'num' + (p.openedSince ? '' : ' zero'), style: '--rc:#7B7FF0', title: p.opened == null ? '' : `${num(p.opened)} au total`},
+      ...(need('opened') ? progress(p.openedSince, need('opened')) : [num(p.openedSince)]))))
     : [el('tr', {}, el('td', {colSpan: cols.length, className: 'xnote', textContent: 'Aucun joueur.'}))]));
 }
 $('prSearch').oninput = renderPrestige;
