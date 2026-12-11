@@ -593,19 +593,19 @@ const start = async () => {
   assert.strictEqual((await (await api('/api/stats/player?id=lui')).json()).snaps.length, 3, 'un relevé par changement');
   assert.strictEqual((await (await api('/api/stats/player?id=prive')).json()).snaps.length, snapsBefore, 'rien de nouveau : pas de relevé');
   { const pr = await (await api('/api/prestige')).json(), lui = pr.players.find(x => x.id === 'lui');
-    assert.deepStrictEqual([lui.level, lui.openedSince, lui.counts], [0, 10, [2, 0, 2, 1, 0, 0, 0]], 'prestige 0 : tous ses boosters, raretés lues');
-    assert.deepStrictEqual(pr.totals, [6, 1, 4, 1, 1, 2, 1]);
+    assert.deepStrictEqual([lui.level, lui.openedSince, lui.counts], [0, 10, [2, 0, 2, 1, 0, 0]], 'prestige 0 : tous ses boosters, raretés lues sans les Mythiques Alternatives');
+    assert.deepStrictEqual(pr.totals, [6, 1, 4, 1, 1, 2]);
     const prive = pr.players.find(x => x.id === 'prive');
     assert.deepStrictEqual([prive.level, prive.counts, prive.stale], [0, null, false], 'collection privée : pas de raretés, pas d\'alerte'); }
-  // Prestige de Lui : 100 uniques puis 5. Ses raretés ont été lues avant : signalées comme anciennes.
-  game.board[1].uniq = 100;
+  // Prestige de Lui : 100 exemplaires puis 5. Ses raretés ont été lues avant : signalées comme anciennes.
+  game.board[1].total = 100;
   await restart();
   await until(async () => (await (await api('/api/stats/player?id=lui')).json()).snaps.length === 4, 'relevé avant prestige');
-  game.board[1].uniq = 5;
+  game.board[1].total = 5;
   await restart();
   await until(async () => (await (await api('/api/stats/player?id=lui')).json()).snaps.length === 5, 'relevé après prestige');
   { const lui = (await (await api('/api/prestige')).json()).players.find(x => x.id === 'lui');
-    assert.deepStrictEqual([lui.level, lui.openedSince, lui.uniq, lui.stale], [1, 0, 5, true], 'prestige 1 : boosters remis à zéro, raretés lues avant'); }
+    assert.deepStrictEqual([lui.level, lui.openedSince, lui.total, lui.stale], [1, 0, 5, true], 'prestige 1 : boosters remis à zéro, raretés lues avant'); }
   game.board[1].uniq = 7;
   assert.ok((await (await api('/api/players')).json()).players.find(x => x.id === 'lui').active_at > 0, 'activité dans la liste des échanges');
   assert.ok((await (await api('/api/pending')).json()).find(t => t.player === 'lui').active_at > 0, 'activité sur les échanges en attente');
