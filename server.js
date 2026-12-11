@@ -534,7 +534,7 @@ function statsPlayers() {
 }
 // ---- Prestige : un prestige remet la collection à zéro ; on le repère à une chute du total d'exemplaires (doublons compris) d'au moins 80 %. ----
 // PRESTIGE-START
-const PRESTIGE_DROP = 0.8, PRESTIGE_MIN_TOTAL = 20; // en dessous de 20 exemplaires, une chute n'est pas un prestige (ventes, échanges)
+const PRESTIGE_DROP = 0.8, PRESTIGE_MIN_TOTAL = 3000; // en dessous de 3 000 exemplaires avant la chute, ce n'est pas un prestige (petits comptes : ventes, échanges)
 const PRESTIGE_RARITIES = 6; // Communes à Mythiques : les Mythiques Alternatives (rareté 6) ne comptent pas
 // Conditions pour passer au prestige suivant, les mêmes à chaque niveau : [{ key, need }].
 // key : une rareté (0 à 5, cartes uniques de cette rareté) ou 'opened' (boosters ouverts dans le cycle).
@@ -550,7 +550,7 @@ function prestigeCycles(snaps) {
   let peak = null, prevOpened = null;
   for (const s of snaps) {
     if (s.total != null) {
-      if (peak >= PRESTIGE_MIN_TOTAL && peak - s.total >= peak * PRESTIGE_DROP - 1e-9) { // pas de 1 - 0.8 (= 0.1999…) : 100 → 20 est bien une chute de 80 %
+      if (peak >= PRESTIGE_MIN_TOTAL && peak - s.total >= peak * PRESTIGE_DROP - 1e-9) { // pas de 1 - 0.8 (= 0.1999…) : 10 000 → 2 000 est bien une chute de 80 %
         resets.push({ at: s.at, before: peak, after: s.total, opened: prevOpened ?? s.opened ?? 0 }); peak = s.total; }
       else peak = Math.max(peak ?? 0, s.total);
     }
