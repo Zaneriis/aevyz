@@ -542,7 +542,8 @@ function prestigeCycles(snaps) {
   let peak = null, prevOpened = null;
   for (const s of snaps) {
     if (s.uniq != null) {
-      if (peak >= PRESTIGE_MIN_UNIQ && s.uniq <= peak * (1 - PRESTIGE_DROP)) { resets.push({ at: s.at, before: peak, after: s.uniq, opened: prevOpened ?? s.opened ?? 0 }); peak = s.uniq; }
+      if (peak >= PRESTIGE_MIN_UNIQ && peak - s.uniq >= peak * PRESTIGE_DROP - 1e-9) { // pas de 1 - 0.8 (= 0.1999…) : 100 → 20 est bien une chute de 80 %
+        resets.push({ at: s.at, before: peak, after: s.uniq, opened: prevOpened ?? s.opened ?? 0 }); peak = s.uniq; }
       else peak = Math.max(peak ?? 0, s.uniq);
     }
     if (s.opened != null) prevOpened = s.opened;

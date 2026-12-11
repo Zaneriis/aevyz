@@ -23,6 +23,11 @@ test('chute moindre ou petite collection : pas de prestige', () => {
   assert.equal(prestigeCycles([{ at: 1, uniq: 300, opened: 1 }, { at: 2, uniq: 100, opened: 2 }]).level, 0);
   assert.equal(prestigeCycles([{ at: 1, uniq: 10, opened: 1 }, { at: 2, uniq: 1, opened: 2 }]).level, 0);
 });
+test('chute d\'exactement 80 % : prestige (pas d\'erreur d\'arrondi)', () => {
+  assert.equal(prestigeCycles([{ at: 1, uniq: 100, opened: 1 }, { at: 2, uniq: 20, opened: 2 }]).level, 1);
+  assert.equal(prestigeCycles([{ at: 1, uniq: 100, opened: 1 }, { at: 2, uniq: 21, opened: 2 }]).level, 0);
+  assert.equal(prestigeCycles([{ at: 1, uniq: 310, opened: 1 }, { at: 2, uniq: 62, opened: 2 }]).level, 1);
+});
 test('deux prestiges, pic remis à zéro après chacun', () => {
   const c = prestigeCycles([{ at: 1, uniq: 200, opened: 10 }, { at: 2, uniq: 5, opened: 11 }, { at: 3, uniq: 250, opened: 40 }, { at: 4, uniq: 30, opened: 41 }, { at: 5, uniq: 35, opened: 45 }]);
   assert.deepEqual([c.level, c.since, c.openedSince], [2, 4, 5]);
