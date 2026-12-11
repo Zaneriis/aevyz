@@ -1209,19 +1209,41 @@ function addBought(b) {
   mineCache = null;
 }
 
-// ---- Enchères : offre automatique juste avant la fin, au minimum accepté par le site, jamais au-delà du plafond ----
+// ---- Enchères : offre automatique à un moment tiré au hasard entre 3 min et 30 s avant la fin, au minimum accepté par le site, jamais au-delà du plafond ----
 // Le site prolonge de 2 min toute offre faite dans les 2 dernières minutes : on se réarme sur la nouvelle fin.
-const SNIPE_LEAD_MS = +process.env.SNIPE_LEAD_MS || 3000;
+// Jamais à la dernière seconde : une offre trop tardive laisse le site et la surcouche se désynchroniser sur le gagnant.
+const SNIPE_MIN_MS = +process.env.SNIPE_MIN_MS || 30000; // au plus tard 30 s avant la fin
+const SNIPE_MAX_MS = Math.max(SNIPE_MIN_MS, +process.env.SNIPE_MAX_MS || 180000); // au plus tôt 3 min avant la fin
+const SNIPE_POLL_MS = +process.env.SNIPE_POLL_MS || 15000; // quand on mène, relecture régulière dans les dernières minutes pour voir une surenchère à temps
 const SNIPE_CHECK_MS = +process.env.SNIPE_CHECK_MS || 5000; // relecture après la fin pour connaître le gagnant
+const SNIPE_SETTLE_TRIES = +process.env.SNIPE_SETTLE_TRIES || 24; // relectures de la collection (× SNIPE_CHECK_MS) avant de conclure que la carte n'est pas arrivée
 const minBid = l => l.bid == null ? l.price : Math.max(l.bid + 1, Math.ceil(l.bid * 1.05)); // même règle que le site (mkNeed)
 const snipes = () => kvGet('snipes') || [];
 const snipeTimers = new Map();
 const setSnipe = (id, patch) => kvSet('snipes', snipes().map(s => s.id === id ? { ...s, ...patch } : s));
+// Moment de l'offre : tiré une fois par fin d'enchère (une prolongation ou une surenchère en refait un tirage), gardé au redémarrage.
+function withLead(s) {
+  if (s.lead != null && s.lead_end === s.ends_at) return s;
+  const left = Date.parse(s.ends_at) - Date.now(), hi = Math.min(SNIPE_MAX_MS, left);
+  const lead = hi <= SNIPE_MIN_MS ? Math.max(0, left) : SNIPE_MIN_MS + Math.random() * (hi - SNIPE_MIN_MS);
+  const patch = { lead: Math.round(lead), lead_end: s.ends_at };
+  setSnipe(s.id, patch);
+  return { ...s, ...patch };
+}
 function armSnipe(s) {
   clearTimeout(snipeTimers.get(s.id));
   if (s.status !== 'wait') return snipeTimers.delete(s.id);
-  const at = Date.parse(s.ends_at) + (s.leading ? SNIPE_CHECK_MS : -SNIPE_LEAD_MS);
-  snipeTimers.set(s.id, setTimeout(() => fireSnipe(s.id), Math.min(Math.max(0, at - Date.now()), 2 ** 31 - 1)));
+  const end = Date.parse(s.ends_at), now = Date.now();
+  const at = s.settle != null ? now + SNIPE_CHECK_MS // fin passée, en attente de la carte
+    : !s.leading ? end - withLead(s).lead
+    : end - now > SNIPE_MAX_MS ? end - SNIPE_MAX_MS // on mène : on revient surveiller au début de la fenêtre
+    : end > now ? Math.min(end + SNIPE_CHECK_MS, now + SNIPE_POLL_MS) : now + SNIPE_CHECK_MS;
+  snipeTimers.set(s.id, setTimeout(() => fireSnipe(s.id), Math.min(Math.max(0, at - now), 2 ** 31 - 1)));
+}
+// Exemplaires possédés de la carte, relus sur le site (pas de cache) : seule preuve fiable d'une enchère gagnée.
+async function ownedCount(card) {
+  const rows = await sb(`/rest/v1/owned_cards?select=card_id,count&card_id=eq.${encodeURIComponent(card)}`);
+  return (rows || []).find(r => r.card_id === card)?.count || 0;
 }
 async function fireSnipe(id) {
   const s = snipes().find(x => x.id === id);
@@ -1232,32 +1254,49 @@ async function fireSnipe(id) {
     log(`Enchère ${name} : ${msg}`);
     if (status === 'won') addBought({ card: s.card, price: s.bid, auction: true });
   };
+  const retry = ms => { clearTimeout(snipeTimers.get(id)); snipeTimers.set(id, setTimeout(() => fireSnipe(id), ms)); };
   let l;
   try { l = (await listMarket()).find(x => x.id === id); } catch (e) {
     log(`Enchère ${name} : lecture impossible (${e.message})`);
-    if (Date.parse(s.ends_at) > Date.now()) return setTimeout(() => fireSnipe(id), 1000);
+    if (Date.parse(s.ends_at) > Date.now() || s.settle != null) return retry(1000);
     return end('error', 'fin manquée');
   }
-  // Disparue ou échue : gagnée si on menait au dernier passage.
+  // Disparue ou échue. « Je mène » n'est qu'une lecture passée (une surenchère de dernière seconde a pu suivre) :
+  // l'enchère n'est déclarée gagnée que si la carte est bien arrivée dans la collection.
   if (!l || (l.status ?? 'active') !== 'active' || Date.parse(l.ends_at) <= Date.now()) {
-    const won = l ? !!l.leading : s.leading;
-    return end(won ? 'won' : 'lost', won ? `gagnée à ${s.bid} pièces` : 'perdue');
+    if (l && !l.leading || !l && !s.leading) return end('lost', 'perdue');
+    if (s.owned0 == null) return end('unsure', 'terminée, victoire impossible à vérifier (collection non relue avant l\'offre)');
+    let n;
+    try { n = await ownedCount(s.card); } catch (e) { log(`Enchère ${name} : collection illisible (${e.message})`); }
+    if (n != null && n > s.owned0) return end('won', `gagnée à ${s.bid} pièces`);
+    const settle = (s.settle || 0) + 1;
+    if (settle <= SNIPE_SETTLE_TRIES) { setSnipe(id, { settle }); return retry(SNIPE_CHECK_MS); }
+    return end('unsure', 'terminée sans que la carte arrive : sans doute perdue');
   }
-  const cur = { ends_at: l.ends_at, leading: !!l.leading, current: l.bid ?? null };
-  if (l.leading || Date.parse(l.ends_at) - Date.now() > SNIPE_LEAD_MS + 1000) { setSnipe(id, cur); return armSnipe({ ...s, ...cur }); }
+  const cur = { ends_at: l.ends_at, leading: !!l.leading, current: l.bid ?? null, settle: null };
+  if (l.leading) {
+    // On mène : le compte d'exemplaires est relu dans la fenêtre de surveillance. Une carte obtenue d'ici là (booster, achat, échange)
+    // ne doit pas passer pour la victoire ; la carte gagnée, elle, n'arrive qu'après la fin.
+    if (Date.parse(l.ends_at) - Date.now() <= SNIPE_MAX_MS) { const n = await ownedCount(s.card).catch(() => null); if (n != null) cur.owned0 = n; }
+    setSnipe(id, cur); return armSnipe({ ...s, ...cur });
+  }
+  const t = withLead({ ...s, ...cur });
+  if (Date.parse(t.ends_at) - t.lead - Date.now() > 1000) { setSnipe(id, cur); return armSnipe(t); } // trop tôt
   const need = minBid(l);
   if (need > s.max) return end('over', `offre minimum ${need} au-dessus du plafond ${s.max}`);
+  let owned0 = null;
+  try { owned0 = await ownedCount(s.card); } catch (e) { log(`Enchère ${name} : collection illisible avant l'offre (${e.message})`); }
   spent += need;
   try {
     const r = await sb('/rest/v1/rpc/market_bid', { method: 'POST', body: { p_id: id, p_amount: need } });
-    const next = { ...cur, leading: true, bid: need, current: need, ends_at: r?.ends_at || l.ends_at };
+    const next = { ...cur, leading: true, bid: need, current: need, ends_at: r?.ends_at || l.ends_at, owned0 };
     setSnipe(id, next);
     log(`Enchère ${name} : offre de ${need} pièces (plafond ${s.max})`);
-    armSnipe({ ...s, ...next });
+    armSnipe({ ...t, ...next });
   } catch (e) {
     spent -= need;
     log(`Enchère ${name} : offre refusée (${e.message})`);
-    if (Date.parse(l.ends_at) > Date.now() + 500) setTimeout(() => fireSnipe(id), 500); else end('error', 'offre refusée à la fin');
+    if (Date.parse(l.ends_at) > Date.now() + 500) retry(500); else end('error', 'offre refusée à la fin');
   }
 }
 async function saveSnipe({ id, max }) {
@@ -1270,7 +1309,10 @@ async function saveSnipe({ id, max }) {
   if (!l || l.kind !== 'enchere' || l.mine || Date.parse(l.ends_at) <= Date.now()) return [400, { error: 'Cette enchère n\'est plus disponible.' }];
   if (!Number.isInteger(max) || max < minBid(l)) return [400, { error: `Plafond trop bas : l'offre minimum est de ${minBid(l)} pièces.` }];
   const old = snipes().find(s => s.id === id);
-  const s = { id, card: l.card, max, ends_at: l.ends_at, leading: !!l.leading, current: l.bid ?? null, bid: old?.bid ?? (l.leading ? l.bid : null), status: 'wait', at: old?.at ?? Date.now() };
+  // Exemplaires déjà possédés : la victoire se vérifie à l'arrivée d'un exemplaire de plus.
+  const owned0 = await ownedCount(l.card).catch(() => old?.owned0 ?? null); // relu à chaque enregistrement : l'ancien compte peut dater
+  const s = { id, card: l.card, max, ends_at: l.ends_at, leading: !!l.leading, current: l.bid ?? null, bid: old?.bid ?? (l.leading ? l.bid : null), status: 'wait', at: old?.at ?? Date.now(),
+    owned0, ...(old?.lead_end === l.ends_at ? { lead: old.lead, lead_end: old.lead_end } : {}) };
   kvSet('snipes', [s, ...snipes().filter(x => x.id !== id)].slice(0, 100));
   armSnipe(s);
   log(`Enchère ${catalogMap().get(l.card)?.name || l.card} : plafond ${max} pièces`);
