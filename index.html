@@ -1233,8 +1233,16 @@ $('connectForm').onsubmit = async e => {
 const getJson = async url => { const r = await fetch(url), d = await r.json(); if (!r.ok) throw new Error(d.error || 'Erreur'); return d; };
 let playerRows = null, playersTotal = 0, tradeUser = null, tradeSeq = 0, scanning = false, scanStopped = false, draft = null, tradeMsg = '';
 const TRADE_MAX = 50, TRADE_MESSAGE_MAX = 280;
-const tradeCounts = new Map(), badges = new Map(), visiblePlayers = new Set();
+let tradeCounts = new Map();
+const countsByEx = new Map(), badges = new Map(), visiblePlayers = new Set();
 const excluded = () => [...document.querySelectorAll('#tradeExclude input:checked')].map(i => i.value).join(',');
+// Pastilles gardées par combinaison de raretés écartées : revenir à un filtre déjà calculé ne relit rien.
+function useCounts(reset) {
+  if (reset) countsByEx.clear();
+  const k = excluded();
+  if (!countsByEx.has(k)) countsByEx.set(k, new Map());
+  tradeCounts = countsByEx.get(k);
+}
 const tradeMode = () => document.querySelector('input[name=tradeMode]:checked').value;
 const countKey = () => (tradeMode() === 'manual' ? 'classic' : tradeMode()) + ($('tradeSafe').checked ? 'Safe' : '') + ($('tradePending').checked ? 'Pending' : '');
 const cardsOf = (d, side) => d.rarities.flatMap(r => r[side]);
@@ -1291,7 +1299,7 @@ function sendParts(give, get, who, warning, giveCoins = 0, getCoins = 0) {
     }
     tradeMsg = '';
     man = null;
-    tradeCounts.clear();
+    useCounts(true);
     renderBadges();
     await loadTrades();
     loadPending();
@@ -1594,13 +1602,12 @@ async function scanPlayers() {
   for (;;) {
     const p = location.hash === '#echanges' && ((playerRows || []).find(x => visiblePlayers.has(x.id) && !tradeCounts.has(x.id)) || (playerRows || []).find(x => !tradeCounts.has(x.id)));
     if (!p) break;
-    const ex = excluded();
+    const ex = excluded(), map = tradeCounts;
     try {
       const d = await getJson(`api/trades/counts?user=${encodeURIComponent(p.id)}&exclude=${ex}`);
-      if (ex !== excluded()) continue; // le filtre a changé pendant la lecture
-      tradeCounts.set(p.id, d.counts);
+      map.set(p.id, d.counts);
       failures = 0;
-      if (d.counts[countKey()]) renderPlayers(); else paintBadge(p.id); // un échange trouvé remonte le joueur
+      if (map !== tradeCounts) { /* filtre changé pendant la lecture : résultat gardé pour plus tard */ } else if (d.counts[countKey()]) renderPlayers(); else paintBadge(p.id); // un échange trouvé remonte le joueur
       showPlayersInfo();
       if (d.read) await new Promise(r => setTimeout(r, 2000 + Math.random() * 3000));
     } catch (e) {
@@ -1656,7 +1663,7 @@ $('playerSearch').oninput = renderPlayers;
 document.querySelectorAll('input[name=tradeMode], #tradeSafe, #tradePending').forEach(i => { i.onchange = () => { renderBadges(); loadTrades(); }; });
 // Une case « Sans les <rareté> » par rareté : les pastilles sont recalculées pour les raretés écartées.
 RARITIES.forEach((name, i) => {
-  const l = el('label', {className: 'xsafe xex', title: `N'échange aucune carte ${name}, ni en donnant ni en recevant.`}, el('input', {type: 'checkbox', value: i, onchange: () => { tradeCounts.clear(); renderBadges(); loadTrades(); scanPlayers(); }}), `Sans les ${name}`);
+  const l = el('label', {className: 'xsafe xex', title: `N'échange aucune carte ${name}, ni en donnant ni en recevant.`}, el('input', {type: 'checkbox', value: i, onchange: () => { useCounts(false); renderBadges(); loadTrades(); scanPlayers(); }}), `Sans les ${name}`);
   $('tradeExclude').append(l);
 });
 // ---- Échanges en attente : reçus et envoyés, avec mes exemplaires de chaque carte ----
@@ -1679,7 +1686,7 @@ function pendingEl(t) {
     e.target.disabled = true;
     try { await post('api/pending/respond', {id: t.id, accept}); }
     catch (err) { error.textContent = err.message; error.hidden = false; e.target.disabled = false; return; }
-    tradeCounts.clear(); renderBadges(); loadPending();
+    useCounts(true); renderBadges(); loadPending();
   }});
   const who = t.name || 'ce joueur';
   const sides = el('div', {className: 'sides'},
@@ -2743,7 +2750,7 @@ async function loadBoost(fresh = false) {
 async function boostSend(body, btn) {
   if (boostBusyUi) return;
   boostBusyUi = true; btn.disabled = true;
-  try { await post('api/boost/propose', {user: tradeUser, ...body}); boostNote = 'Proposition envoyée.'; tradeCounts.clear(); loadPending(); }
+  try { await post('api/boost/propose', {user: tradeUser, ...body}); boostNote = 'Proposition envoyée.'; useCounts(true); loadPending(); }
   catch (e) { boostNote = 'Échec : ' + e.message; }
   boostBusyUi = false;
   loadBoost(true);

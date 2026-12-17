@@ -76,3 +76,19 @@ test('any rarity can be left out of a trade independently', () => {
   assert.deepEqual(rars(ex(3)), [6, 5, 4]);
   assert.deepEqual(rars(ex(3, 4, 5, 6)), []);
 });
+
+test('excluding a rarity does not change the risk estimate of the other cards', () => {
+  const cards = [
+    { id: 'mine-r', name: 'r', licence: 'A', rarity: 2, art: null },
+    { id: 'his-r', name: 'r', licence: 'X', rarity: 2, art: null },
+    { id: 'his-c', name: 'c', licence: 'X', rarity: 0, art: null },
+  ];
+  const tradeOffers = loadTradeOffers(cards);
+  const data = {
+    owned: new Map([['mine-r', 1]]), wishes: new Set(['his-r']), incoming: new Set(), outgoing: new Set(),
+    theirs: { username: 'X', cards: { 'his-r': 1 }, wishes: ['mine-r', 'his-c'] },
+  };
+  const level = ex => tradeOffers(data, 'classic', '/p', { exclude: new Set(ex) }).pack.get[0].risk.level;
+  assert.equal(level([]), 'high');
+  assert.equal(level([0]), 'high', 'its wish for a Common in licence X still counts');
+});
