@@ -55,7 +55,7 @@ test('duplicate-only suggestions ignore wishlists and exclude cards already owne
   assert.equal(result.pack.give.length, result.pack.get.length);
 });
 
-test('legendary and mythic cards can be left out of a trade independently', () => {
+test('any rarity can be left out of a trade independently', () => {
   const cards = [];
   for (const [r, n] of [[3, 'epic'], [4, 'leg'], [5, 'myth'], [6, 'alt']]) {
     cards.push({ id: `mine-${n}`, name: n, licence: 'A', rarity: r, art: null }, { id: `his-${n}`, name: n, licence: 'B', rarity: r, art: null });
@@ -69,7 +69,26 @@ test('legendary and mythic cards can be left out of a trade independently', () =
   };
   const rars = opts => Array.from(tradeOffers(data, 'classic', '/p', opts).rarities, r => r.rarity);
   assert.deepEqual(rars({}), [6, 5, 4, 3]);
-  assert.deepEqual(rars({ noLeg: true }), [6, 5, 3]);
-  assert.deepEqual(rars({ noMyth: true }), [4, 3]);
-  assert.deepEqual(rars({ noLeg: true, noMyth: true }), [3]);
+  const ex = (...r) => ({ exclude: new Set(r) });
+  assert.deepEqual(rars(ex(4)), [6, 5, 3]);
+  assert.deepEqual(rars(ex(5, 6)), [4, 3]);
+  assert.deepEqual(rars(ex(6)), [5, 4, 3]);
+  assert.deepEqual(rars(ex(3)), [6, 5, 4]);
+  assert.deepEqual(rars(ex(3, 4, 5, 6)), []);
+});
+
+test('excluding a rarity does not change the risk estimate of the other cards', () => {
+  const cards = [
+    { id: 'mine-r', name: 'r', licence: 'A', rarity: 2, art: null },
+    { id: 'his-r', name: 'r', licence: 'X', rarity: 2, art: null },
+    { id: 'his-c', name: 'c', licence: 'X', rarity: 0, art: null },
+  ];
+  const tradeOffers = loadTradeOffers(cards);
+  const data = {
+    owned: new Map([['mine-r', 1]]), wishes: new Set(['his-r']), incoming: new Set(), outgoing: new Set(),
+    theirs: { username: 'X', cards: { 'his-r': 1 }, wishes: ['mine-r', 'his-c'] },
+  };
+  const level = ex => tradeOffers(data, 'classic', '/p', { exclude: new Set(ex) }).pack.get[0].risk.level;
+  assert.equal(level([]), 'high');
+  assert.equal(level([0]), 'high', 'its wish for a Common in licence X still counts');
 });

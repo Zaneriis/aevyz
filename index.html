@@ -224,7 +224,7 @@ details.log{margin-top:30px;color:var(--muted);font-size:.9rem}details.log summa
 .xsent{color:#7be08f;font-weight:800;margin:0 0 14px}
 .tag.dupe{color:#7be08f;font-weight:800}
 /* Échange manuel */
-.xfilters:has(input[value=manual]:checked) .xsafe:has(#tradeSafe), .xfilters:has(input[value=manual]:checked) .xsafe:has(#tradeNoLeg), .xfilters:has(input[value=manual]:checked) .xsafe:has(#tradeNoMyth){display:none}
+.xfilters:has(input[value=manual]:checked) .xsafe:has(#tradeSafe), .xfilters:has(input[value=manual]:checked) .xex{display:none}
 .mtrays{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px;margin-bottom:12px}
 .mtrays h4{margin:0 0 8px;color:var(--muted);font-size:.85rem}
 .mslots{display:flex;flex-wrap:wrap;gap:6px;min-height:64px;align-items:center}
@@ -531,8 +531,7 @@ details.log{margin-top:30px;color:var(--muted);font-size:.9rem}details.log summa
             </div>
             <label class="xsafe" title="Écarte ses seuls exemplaires dans une licence où ce joueur a des envies. Ses doublons restent proposés."><input type="checkbox" id="tradeSafe">Sans les licences recherchées (sauf doublons)</label>
             <label class="xsafe" title="Masque les cartes déjà engagées dans un échange en attente, envoyé ou reçu : de « Tu reçois » celles que tu recevrais, de « Tu donnes » celles que tu donnerais. Tes envies sur Aevyz ne changent pas."><input type="checkbox" id="tradePending">Sans les cartes déjà en attente</label>
-            <label class="xsafe" title="N'échange aucune carte Légendaire, ni en donnant ni en recevant."><input type="checkbox" id="tradeNoLeg">Sans les Légendaires</label>
-            <label class="xsafe" title="N'échange aucune carte Mythique (Mythiques Alternatives comprises), ni en donnant ni en recevant."><input type="checkbox" id="tradeNoMyth">Sans les Mythiques</label>
+            <span id="tradeExclude" style="display:contents"></span>
           </div>
         </div>
         <div id="tradeBody" aria-live="polite"><p class="xnote">Les modes classiques suivent vos envies. « Doublons sans envies » les ignore et ne garde que les cartes dont vous avez chacun au moins deux exemplaires. La pastille indique la taille de l'échange maximum. Rien ne part sans ton clic sur « Envoyer ».</p></div>
@@ -1234,9 +1233,18 @@ $('connectForm').onsubmit = async e => {
 const getJson = async url => { const r = await fetch(url), d = await r.json(); if (!r.ok) throw new Error(d.error || 'Erreur'); return d; };
 let playerRows = null, playersTotal = 0, tradeUser = null, tradeSeq = 0, scanning = false, scanStopped = false, draft = null, tradeMsg = '';
 const TRADE_MAX = 50, TRADE_MESSAGE_MAX = 280;
-const tradeCounts = new Map(), badges = new Map(), visiblePlayers = new Set();
+let tradeCounts = new Map();
+const countsByEx = new Map(), badges = new Map(), visiblePlayers = new Set();
+const excluded = () => [...document.querySelectorAll('#tradeExclude input:checked')].map(i => i.value).join(',');
+// Pastilles gardées par combinaison de raretés écartées : revenir à un filtre déjà calculé ne relit rien.
+function useCounts(reset) {
+  if (reset) countsByEx.clear();
+  const k = excluded();
+  if (!countsByEx.has(k)) countsByEx.set(k, new Map());
+  tradeCounts = countsByEx.get(k);
+}
 const tradeMode = () => document.querySelector('input[name=tradeMode]:checked').value;
-const countKey = () => (tradeMode() === 'manual' ? 'classic' : tradeMode()) + ($('tradeSafe').checked ? 'Safe' : '') + ($('tradePending').checked ? 'Pending' : '') + ($('tradeNoLeg').checked ? 'NoLeg' : '') + ($('tradeNoMyth').checked ? 'NoMyth' : '');
+const countKey = () => (tradeMode() === 'manual' ? 'classic' : tradeMode()) + ($('tradeSafe').checked ? 'Safe' : '') + ($('tradePending').checked ? 'Pending' : '');
 const cardsOf = (d, side) => d.rarities.flatMap(r => r[side]);
 function riskTag(c) {
   if (!c.risk || c.risk.level === 'low') return [];
@@ -1291,7 +1299,7 @@ function sendParts(give, get, who, warning, giveCoins = 0, getCoins = 0) {
     }
     tradeMsg = '';
     man = null;
-    tradeCounts.clear();
+    useCounts(true);
     renderBadges();
     await loadTrades();
     loadPending();
@@ -1562,7 +1570,7 @@ async function loadTrades() {
   if (tradeMode() !== 'manual' || man?.user !== tradeUser) $('tradeBody').replaceChildren(el('p', {className: 'xnote', textContent: 'Chargement…'}));
   try {
     if (tradeMode() === 'manual') return await loadManual(seq);
-    const d = await getJson(`api/trades?user=${encodeURIComponent(tradeUser)}&mode=${tradeMode()}&safe=${$('tradeSafe').checked ? 1 : 0}&pending=${$('tradePending').checked ? 1 : 0}&noleg=${$('tradeNoLeg').checked ? 1 : 0}&nomyth=${$('tradeNoMyth').checked ? 1 : 0}`);
+    const d = await getJson(`api/trades?user=${encodeURIComponent(tradeUser)}&mode=${tradeMode()}&safe=${$('tradeSafe').checked ? 1 : 0}&pending=${$('tradePending').checked ? 1 : 0}&exclude=${excluded()}`);
     if (seq === tradeSeq) renderTrades(d);
   } catch (e) { if (seq === tradeSeq) $('tradeBody').replaceChildren(el('p', {className: 'xnote', textContent: e.message})); }
 }
@@ -1594,11 +1602,12 @@ async function scanPlayers() {
   for (;;) {
     const p = location.hash === '#echanges' && ((playerRows || []).find(x => visiblePlayers.has(x.id) && !tradeCounts.has(x.id)) || (playerRows || []).find(x => !tradeCounts.has(x.id)));
     if (!p) break;
+    const ex = excluded(), map = tradeCounts;
     try {
-      const d = await getJson(`api/trades/counts?user=${encodeURIComponent(p.id)}`);
-      tradeCounts.set(p.id, d.counts);
+      const d = await getJson(`api/trades/counts?user=${encodeURIComponent(p.id)}&exclude=${ex}`);
+      map.set(p.id, d.counts);
       failures = 0;
-      if (d.counts[countKey()]) renderPlayers(); else paintBadge(p.id); // un échange trouvé remonte le joueur
+      if (map !== tradeCounts) { /* filtre changé pendant la lecture : résultat gardé pour plus tard */ } else if (d.counts[countKey()]) renderPlayers(); else paintBadge(p.id); // un échange trouvé remonte le joueur
       showPlayersInfo();
       if (d.read) await new Promise(r => setTimeout(r, 2000 + Math.random() * 3000));
     } catch (e) {
@@ -1651,7 +1660,12 @@ async function loadPlayers() {
   } catch (e) { $('playersInfo').textContent = e.message; }
 }
 $('playerSearch').oninput = renderPlayers;
-document.querySelectorAll('input[name=tradeMode], #tradeSafe, #tradePending, #tradeNoLeg, #tradeNoMyth').forEach(i => { i.onchange = () => { renderBadges(); loadTrades(); }; });
+document.querySelectorAll('input[name=tradeMode], #tradeSafe, #tradePending').forEach(i => { i.onchange = () => { renderBadges(); loadTrades(); }; });
+// Une case « Sans les <rareté> » par rareté : les pastilles sont recalculées pour les raretés écartées.
+RARITIES.forEach((name, i) => {
+  const l = el('label', {className: 'xsafe xex', title: `N'échange aucune carte ${name}, ni en donnant ni en recevant.`}, el('input', {type: 'checkbox', value: i, onchange: () => { useCounts(false); renderBadges(); loadTrades(); scanPlayers(); }}), `Sans les ${name}`);
+  $('tradeExclude').append(l);
+});
 // ---- Échanges en attente : reçus et envoyés, avec mes exemplaires de chaque carte ----
 function pendingTag(c, giving, mine) {
   const n = c.owned;
@@ -1672,7 +1686,7 @@ function pendingEl(t) {
     e.target.disabled = true;
     try { await post('api/pending/respond', {id: t.id, accept}); }
     catch (err) { error.textContent = err.message; error.hidden = false; e.target.disabled = false; return; }
-    tradeCounts.clear(); renderBadges(); loadPending();
+    useCounts(true); renderBadges(); loadPending();
   }});
   const who = t.name || 'ce joueur';
   const sides = el('div', {className: 'sides'},
@@ -2736,7 +2750,7 @@ async function loadBoost(fresh = false) {
 async function boostSend(body, btn) {
   if (boostBusyUi) return;
   boostBusyUi = true; btn.disabled = true;
-  try { await post('api/boost/propose', {user: tradeUser, ...body}); boostNote = 'Proposition envoyée.'; tradeCounts.clear(); loadPending(); }
+  try { await post('api/boost/propose', {user: tradeUser, ...body}); boostNote = 'Proposition envoyée.'; useCounts(true); loadPending(); }
   catch (e) { boostNote = 'Échec : ' + e.message; }
   boostBusyUi = false;
   loadBoost(true);
@@ -2880,7 +2894,7 @@ function showView() {
 function saveFilters() {
   try {
     localStorage.setItem('aevyz-filters', JSON.stringify({
-      mode: tradeMode(), safe: $('tradeSafe').checked, pending: $('tradePending').checked, noLeg: $('tradeNoLeg').checked, noMyth: $('tradeNoMyth').checked,
+      mode: tradeMode(), safe: $('tradeSafe').checked, pending: $('tradePending').checked, exclude: excluded().split(',').filter(Boolean),
       rarities: [...$('rarities').querySelectorAll('input:checked')].map(i => i.value), licences: [...licSel],
       a: win.a, b: win.b === Infinity ? null : win.b, typed: $('typed').value,
     }));
@@ -2892,8 +2906,9 @@ function restoreFilters() {
     document.querySelectorAll('input[name=tradeMode]').forEach(i => { if (i.value === f.mode) i.checked = true; });
     $('tradeSafe').checked = !!f.safe;
     $('tradePending').checked = !!f.pending;
-    $('tradeNoLeg').checked = !!f.noLeg;
-    $('tradeNoMyth').checked = !!f.noMyth;
+    // anciens filtres : noLeg = Légendaire, noMyth = Mythique et Mythique Alternative
+    const ex = new Set((f.exclude || []).concat(f.noLeg ? ['4'] : [], f.noMyth ? ['5', '6'] : []).map(String));
+    document.querySelectorAll('#tradeExclude input').forEach(i => { i.checked = ex.has(i.value); });
     $('rarities').querySelectorAll('input').forEach(i => { i.checked = (f.rarities || []).includes(i.value); });
     (f.licences || []).forEach(l => licSel.add(l));
     if (typeof f.a === 'number') win = {a: f.a, b: typeof f.b === 'number' ? f.b : Infinity};

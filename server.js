@@ -704,20 +704,21 @@ async function theirsOf(user, maxAge) {
 // Trouve des échanges à rareté égale ; le mode « dupes » ignore les envies des deux joueurs.
 // safe : écarte ses seuls exemplaires dans une licence qu'il cherche (un doublon reste proposé).
 // pending : écarte les cartes déjà engagées dans un échange en attente, des deux côtés, sans toucher aux envies du site.
-function tradeOffers({ owned, wishes, incoming, outgoing, theirs }, mode, link, { safe = false, pending = false, noLeg = false, noMyth = false } = {}) {
+function tradeOffers({ owned, wishes, incoming, outgoing, theirs }, mode, link, { safe = false, pending = false, exclude = new Set() } = {}) {
   if (theirs?.private) return { private: true, name: theirs.username, link };
   const [onlyMyDupes, onlyTheirDupes, ignoreWishes] = TRADE_MODES[mode];
   const hisCards = theirs?.cards || {}, hisWishes = new Set(theirs?.wishes || []);
   const catalog = new Map(db.prepare('SELECT id, name, licence, rarity, art FROM cards').all().map(c => [c.id, c]));
+  // Les raretés écartées ne touchent que les cartes échangées : envies et collection de l'autre joueur servent toujours à estimer le risque.
   // Les variantes alternatives ne comptent pas dans la progression d'une licence.
-  const known = list => [...list].map(id => catalog.get(id)).filter(c => c && c.rarity != null && !(noLeg && c.rarity === 4) && !(noMyth && c.rarity >= 5));
+  const known = list => [...list].map(id => catalog.get(id)).filter(c => c && c.rarity != null);
   const perLicence = list => { const m = new Map(); for (const c of list) if (c.rarity < 6) m.set(c.licence, (m.get(c.licence) || 0) + 1); return m; };
   const licenceTotal = perLicence(catalog.values()), hisOwned = perLicence(known(Object.keys(hisCards))), hisLicenceWishes = perLicence(known(hisWishes));
   const giveSource = ignoreWishes ? owned.keys() : hisWishes;
   const getSource = ignoreWishes ? Object.keys(hisCards) : wishes;
-  const give = known(giveSource).filter(c => !(ignoreWishes && hisCards[c.id] > 0) && !(pending && outgoing.has(c.id)) && (owned.get(c.id) || 0) >= (onlyMyDupes ? 2 : 1)).map(c => ({ ...c, copies: owned.get(c.id) }));
+  const give = known(giveSource).filter(c => !exclude.has(c.rarity) && !(ignoreWishes && hisCards[c.id] > 0) && !(pending && outgoing.has(c.id)) && (owned.get(c.id) || 0) >= (onlyMyDupes ? 2 : 1)).map(c => ({ ...c, copies: owned.get(c.id) }));
   const giveIds = new Set(give.map(c => c.id));
-  const get = known(getSource).filter(c => !(ignoreWishes && owned.get(c.id) > 0) && !(pending && incoming.has(c.id)) && !giveIds.has(c.id) && hisCards[c.id] >= (onlyTheirDupes ? 2 : 1)).map(c => {
+  const get = known(getSource).filter(c => !exclude.has(c.rarity) && !(ignoreWishes && owned.get(c.id) > 0) && !(pending && incoming.has(c.id)) && !giveIds.has(c.id) && hisCards[c.id] >= (onlyTheirDupes ? 2 : 1)).map(c => {
     const copies = hisCards[c.id], n = hisLicenceWishes.get(c.licence) || 0, have = hisOwned.get(c.licence) || 0, total = licenceTotal.get(c.licence) || 0;
     // ponytail: simple estimation ; un doublon se donne sans risque, sinon envies dans la licence puis progression à 50 %.
     const level = copies > 1 ? 'low' : n > 0 ? 'high' : have * 2 >= total ? 'medium' : 'low';
@@ -738,14 +739,14 @@ function tradeOffers({ owned, wishes, incoming, outgoing, theirs }, mode, link, 
   }
   return { name: theirs?.username, link, wishes: ignoreWishes ? null : hisWishes.size, pack, rarities };
 }
-// Taille de l'échange maximum pour chaque combinaison de filtres : la page change de filtre sans rien relire.
-function tradeCounts(data) {
+// Taille de l'échange maximum pour chaque mode et filtre, pour les raretés écartées demandées : la page change de filtre sans rien relire.
+const parseExclude = v => new Set(String(v || '').split(',').filter(x => /^[0-6]$/.test(x)).map(Number));
+function tradeCounts(data, exclude = new Set()) {
   const counts = {};
   if (!data.theirs?.private) {
-    for (const mode of Object.keys(TRADE_MODES)) {
-      for (const safe of [false, true]) for (const pending of [false, true]) for (const noLeg of [false, true]) for (const noMyth of [false, true])
-        counts[mode + (safe ? 'Safe' : '') + (pending ? 'Pending' : '') + (noLeg ? 'NoLeg' : '') + (noMyth ? 'NoMyth' : '')] = tradeOffers(data, mode, '', { safe, pending, noLeg, noMyth }).pack.give.length;
-    }
+    for (const mode of Object.keys(TRADE_MODES))
+      for (const safe of [false, true]) for (const pending of [false, true])
+        counts[mode + (safe ? 'Safe' : '') + (pending ? 'Pending' : '')] = tradeOffers(data, mode, '', { safe, pending, exclude }).pack.give.length;
   }
   return { counts, read: data.read };
 }
@@ -1509,7 +1510,7 @@ const server = http.createServer(async (req, res) => {
     if (req.method === 'GET' && url.pathname === '/api/trades') {
       const user = url.searchParams.get('user'), mode = url.searchParams.get('mode');
       if (!user || !Object.hasOwn(TRADE_MODES, mode)) return send(400, { error: 'Joueur ou option invalide' });
-      return send(200, tradeOffers(await tradeData(user), mode, `${ORIGIN}/profil?profil=${encodeURIComponent(user)}`, { safe: url.searchParams.get('safe') === '1', pending: url.searchParams.get('pending') === '1', noLeg: url.searchParams.get('noleg') === '1', noMyth: url.searchParams.get('nomyth') === '1' }));
+      return send(200, tradeOffers(await tradeData(user), mode, `${ORIGIN}/profil?profil=${encodeURIComponent(user)}`, { safe: url.searchParams.get('safe') === '1', pending: url.searchParams.get('pending') === '1', exclude: parseExclude(url.searchParams.get('exclude')) }));
     }
     if (req.method === 'GET' && url.pathname === '/api/trades/manual') {
       const user = url.searchParams.get('user');
@@ -1526,7 +1527,7 @@ const server = http.createServer(async (req, res) => {
     if (req.method === 'GET' && url.pathname === '/api/trades/counts') {
       const user = url.searchParams.get('user');
       if (!user) return send(400, { error: 'Joueur invalide' });
-      return send(200, tradeCounts(await tradeData(user, BADGE_CACHE_MS)));
+      return send(200, tradeCounts(await tradeData(user, BADGE_CACHE_MS), parseExclude(url.searchParams.get('exclude'))));
     }
     if (req.method === 'GET' && url.pathname === '/api/boost') {
       const user = url.searchParams.get('user');

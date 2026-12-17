@@ -389,14 +389,20 @@ const start = async () => {
   // Pastilles : toutes les combinaisons d'un coup, sans relire le jeu si la collection est en cache.
   const reads = game.tradeReads;
   const counted = await (await api('/api/trades/counts?user=lui')).json();
-  // Les cartes du scénario sont toutes sous la rareté Légendaire : « sans Légendaires / Mythiques » ne change aucune taille.
+  // Les cartes du scénario sont toutes sous la rareté Légendaire (4) : écarter une autre rareté ne change aucune taille.
   const baseCounts = { classic: 4, classicSafe: 3, classicPending: 2, classicSafePending: 1,
     mine: 2, mineSafe: 2, minePending: 2, mineSafePending: 1,
     both: 2, bothSafe: 2, bothPending: 0, bothSafePending: 0,
     dupes: 2, dupesSafe: 2, dupesPending: 0, dupesSafePending: 0 };
-  const expectedCounts = {};
-  for (const [k, v] of Object.entries(baseCounts)) for (const suffix of ['', 'NoLeg', 'NoMyth', 'NoLegNoMyth']) expectedCounts[k + suffix] = v;
-  assert.deepStrictEqual(counted, { counts: expectedCounts, read: false });
+  assert.deepStrictEqual(counted, { counts: baseCounts, read: false });
+  const others = await (await api('/api/trades/counts?user=lui&exclude=1,3,4,5,6,x')).json();
+  assert.deepStrictEqual(others.counts, baseCounts, 'raretés écartées absentes du scénario : tailles inchangées');
+  const noCommon = await (await api('/api/trades?user=lui&mode=classic&exclude=0')).json();
+  assert.deepStrictEqual(noCommon.rarities.map(r => r.rarity), [2], 'sans les Communes : seul reste l\'échange Rare');
+  const noCommonCounts = (await (await api('/api/trades/counts?user=lui&exclude=0')).json()).counts;
+  assert.strictEqual(noCommonCounts.classic, 2);
+  const noRare = await (await api('/api/trades?user=lui&mode=classic&exclude=2,0')).json();
+  assert.deepStrictEqual(noRare.rarities, []);
   assert.strictEqual(game.tradeReads, reads);
   assert.deepStrictEqual((await (await api('/api/trades/counts?user=prive')).json()).counts, {}, 'collection privée : pas de pastille');
   assert.strictEqual((await api('/api/trades/counts')).status, 400);
